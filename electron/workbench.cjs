@@ -331,6 +331,7 @@ class WorkbenchManager {
     if (op === 'eventList') return clone(this.data.events.filter((e) => !sid || e.serverId === sid).map((e) => ({ ...e, title: redact(e.title), body: redact(e.body) })));
     if (op === 'system') return this.observeResources(sid, { maxAgeMs: 2000 });
     if (op === 'process') return this.processDetails(sid, pidOf(r.pid));
+    if (op === 'gpuProcesses') return require('./monitoring/gpu-processes.cjs').inspect(this, sid);
     if (op === 'gpuDiagnostics') return this.gpuDiagnostics(sid);
     if (op === 'tmux' || op === 'tmux.list') { const result = await this.exec(sid, "if ! command -v tmux >/dev/null 2>&1; then printf '__UNSUPPORTED__'; elif tmux list-sessions -F '#{session_name}\\t#{session_windows}\\t#{session_attached}' 2>/dev/null; then :; else printf '__EMPTY__'; fi"); return { available: !result.includes('__UNSUPPORTED__'), sessions: result.split(/\r?\n/).filter((l) => l && !l.startsWith('__')).map((line) => { const [name, windows, attached] = line.split('\t'); return { name, windows: +windows, attached: +attached }; }) }; }
     if (op === 'tmux.attach') { const sessions = await this.request({ operation: 'tmux.list', serverId: sid }); if (!sessions.sessions.some((s) => s.name === r.name)) throw new Error('Session no longer exists'); return { command: 'tmux attach-session -t ' + quote(String(r.name)) }; }

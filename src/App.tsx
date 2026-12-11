@@ -72,8 +72,8 @@ export default function App() {
   const [quitAsk, setQuitAsk] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [historyView, setHistoryView] = useState<Server | null>(null);
-  const [workbenchContext, setWorkbenchContext] = useState<{ serverId?: string; pid?: number }>({});
-  useEffect(() => { const open = (event: Event) => { const detail = (event as CustomEvent<{ serverId: string; pid?: number }>).detail; if (document.querySelector('[data-unsaved="true"]')) return; setWorkbenchContext(detail); setView({ kind: 'workcenter' }); }; window.addEventListener('sc:workbench', open); return () => window.removeEventListener('sc:workbench', open); }, [setView]);
+  const [workbenchContext, setWorkbenchContext] = useState<{ serverId?: string; pid?: number; runId?: string }>({});
+  useEffect(() => { const open = (event: Event) => { const detail = (event as CustomEvent<{ serverId: string; pid?: number; runId?: string }>).detail; if (document.querySelector('[data-unsaved="true"]')) return; setWorkbenchContext(detail); setView({ kind: 'workcenter' }); }; window.addEventListener('sc:workbench', open); return () => window.removeEventListener('sc:workbench', open); }, [setView]);
   useEffect(() => api?.onWorkbenchEvent?.((event) => pushToast({ level: 'info', title: event.title, detail: event.body })), [pushToast]);
 
   // 页面/标签持久化
@@ -281,7 +281,7 @@ export default function App() {
           </button>
           <button
             className={`nav-item ${view.kind === 'workcenter' ? 'active' : ''}`}
-            onClick={() => setView({ kind: 'workcenter' })}
+            onClick={() => { setWorkbenchContext({}); setView({ kind: 'workcenter' }); }}
           >
             <PanelsTopLeft size={16} /><span>{t('nav.workcenter', '任务')}</span>
           </button>
@@ -359,6 +359,7 @@ export default function App() {
               servers={servers}
               initialServerId={workbenchContext.serverId}
               initialProcessId={workbenchContext.pid}
+              initialRunId={workbenchContext.runId}
               onTerminal={(serverId, command) => {
                 openServer(serverId, 'term');
                 if (command && !document.querySelector('[data-unsaved="true"]')) queueTerminalCommand(serverId, command);

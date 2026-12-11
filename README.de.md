@@ -18,7 +18,9 @@
 
 </details>
 
-## Neu in 0.19.0
+## Neu in 0.20.0
+
+- GPU-Prozesse nach Benutzer, Speicher und Auslastung prüfen. Verknüpfte Läufe öffnen, die Umgebung als JSON sichern und MLflow über SSH lesen.
 
 - Bis zu acht Läufe nach Schritt oder Laufzeit vergleichen. Die Breite der durchscheinenden Seitenleisten für Einstellungen, Warnungen und Übertragungen lässt sich per Maus oder Tastatur anpassen.
 
@@ -38,7 +40,7 @@
 
 - Diagnose und Konfigurationssicherung ohne Zugangsdaten helfen beim Umzug. HTTPS-Webhooks sind optional und zunächst aus. Ein separat gestarteter Headless-Sammler speichert Verlauf bei geschlossenem Desktop.
 
-[0.19.0 release notes](docs/RELEASE-v0.19.0.md) · [Validation](docs/VALIDATION-0.19.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Erste Schritte
 
@@ -79,7 +81,7 @@ npm run test:workflow
 
 Das Prüfprotokoll dokumentiert reale SSH-Tests, Desktop-Pakete und eine Simulation mit zehn Hosts einschließlich Testumgebung und Umfang.
 
-[Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Sprachen und Anleitungen
 

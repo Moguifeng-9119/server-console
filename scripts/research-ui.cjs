@@ -19,6 +19,24 @@ function installResearchFixture() {
       switch (request.operation) {
         case 'runList': data = state.runs.filter((r) => (!request.serverId || r.serverId === request.serverId) && (!request.metric || ['failed', 'succeeded', 'stopped'].includes(r.status) && r.summary.some((point) => point.name === request.metric && point.value !== null && (request.maximum === undefined || point.value <= request.maximum)))); break;
         case 'runGet': data = state.runs.find((r) => r.id === request.id); break;
+        case 'gpuProcesses': data = { at: now, pmon: true, apps: true, rows: [
+          { index: 1, pid: 4413, user: 'lab', name: 'python', sm: 0, bandwidth: null, memMb: 4100, runId: 'run-a', run: 'Training A' },
+          { index: 0, pid: 9010, user: 'ops', name: 'python', sm: 70, bandwidth: 30, memMb: 13000 },
+        ] }; break;
+        case 'runManifestCapture': {
+          const target = state.runs.find((r) => r.id === request.id);
+          data = { id: 'new-snapshot', at: now }; target.manifests = [data]; state.dataset = request.dataIdentifier;
+          break;
+        }
+        case 'runManifestGet': data = { runId: request.id, dataIdentifier: state.dataset, git: { available: true, commit: '123456', dirty: true }, driver: { available: false, error: 'Driver unavailable' }, runtime: { available: true, python: '3.12' } }; break;
+        case 'mlflow': {
+          const views = {
+            experiments: [{ id: 'ml-exp', name: 'Vision workflow' }],
+            runs: [{ id: 'ml-run', name: 'ConvNet experiment', metrics: { accuracy: 0.92 }, parameters: { lr: '0.1' } }],
+            history: [{ at: now - 1000, value: 0.8 }, { at: now, value: 0.92 }],
+          };
+          data = { items: views[request.view], next: '' }; break;
+        }
         case 'runMetrics': {
           const value = request.name === 'lr' ? 0.001 : 0.3;
           data = { points: [{ at: now - 1000, step: 1, value: value * 2 }, { at: now, step: 2, value }], total: 2, downsampled: false };
@@ -73,6 +91,27 @@ async function main() {
     await page.locator('.training-chart canvas').first().evaluate((node) => { node.dataset.identity = 'stable'; });
     const reads = await page.evaluate(() => window.__research.calls.filter((c) => c.operation === 'runGet').length);
     await page.waitForFunction((before) => window.__research.calls.filter((c) => c.operation === 'runGet').length > before, reads); await page.waitForFunction(() => document.querySelector('.training-chart canvas')?.dataset.identity === 'stable'); pass('live metric refresh preserves the chart instance');
+    await page.getByRole('button', { name: 'Reproducibility', exact: true }).click();
+    await page.getByLabel('Dataset ID (optional)').fill('experiment-fixture');
+    await page.getByRole('button', { name: 'Capture environment' }).click();
+    await page.getByText('Driver unavailable', { exact: true }).waitFor();
+    const manifestFile = page.waitForEvent('download');
+    await page.locator('.manifest-panel').getByRole('button', { name: 'JSON', exact: true }).click();
+    const manifest = JSON.parse(fs.readFileSync(await (await manifestFile).path(), 'utf8'));
+    assert.equal(manifest.dataIdentifier, 'experiment-fixture'); assert.equal(manifest.runId, 'run-a');
+    pass('explicit snapshots retain available data after one failed check and export JSON');
+    await page.getByRole('button', { name: 'MLflow', exact: true }).click();
+    const ml = page.getByRole('dialog', { name: 'MLflow' });
+    assert.equal(await page.evaluate(() => window.__research.calls.filter((c) => c.operation === 'mlflow').length), 0);
+    await ml.getByRole('button', { name: 'Load experiments' }).click();
+    await ml.getByLabel('Experiments').selectOption('ml-exp');
+    await ml.getByRole('button', { name: /ConvNet experiment/ }).click();
+    await ml.locator('.training-chart canvas').first().waitFor();
+    await ml.getByLabel('Port', { exact: true }).fill('6000');
+    assert.equal(await ml.locator('.training-chart').count(), 0);
+    await page.keyboard.press('Escape'); await ml.waitFor({ state: 'hidden' });
+    pass('read-only MLflow inspector requires an explicit read and clears curves when the service changes');
+    await page.getByRole('button', { name: 'Training curves', exact: true }).click();
     await page.locator('.research-create summary').click();
     await page.getByLabel('Run name', { exact: true }).fill('New training'); await page.getByLabel('Launch command', { exact: true }).fill('printf training'); await page.getByLabel('Working directory', { exact: true }).fill('relative');
     await page.getByRole('button', { name: 'Create and start', exact: true }).click(); await page.locator('#cwd-error').waitFor(); assert.equal(await page.evaluate(() => window.__research.calls.filter((c) => c.operation === 'taskSave').length), 0); pass('inline validation prevents invalid launch requests');
@@ -120,6 +159,17 @@ async function main() {
     assert.equal(await page.getByLabel('GPU selection', { exact: true }).inputValue(), '');
     assert.equal(await page.getByLabel('Working directory', { exact: true }).inputValue(), '/user/edited');
     pass('delayed defaults preserve an explicitly cleared GPU selection and an edited directory');
+    await emitSamples(page);
+    await page.locator('.nav-server').first().click();
+    await page.locator('.tabs button').first().click();
+    await page.getByRole('button', { name: 'GPU processes', exact: true }).click({ timeout: 6000 });
+    const gpuDrawer = page.getByRole('dialog', { name: 'GPU processes' });
+    await gpuDrawer.getByText('SM 0% · MEM —', { exact: true }).waitFor();
+    await gpuDrawer.getByRole('searchbox').fill('lab');
+    assert.equal(await gpuDrawer.locator('.ownership-row').count(), 1);
+    await gpuDrawer.getByRole('button', { name: 'Training A', exact: true }).click();
+    await page.locator('.workcenter .research-detail h2').getByText('Training A', { exact: true }).waitFor();
+    pass('verified GPU ownership opens the linked run while zero and unavailable metrics remain distinct');
     await page.locator('.nav > button').first().click(); await page.locator('.research-pane').waitFor();
     await page.setViewportSize({ width: 900, height: 700 });
     for (const language of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'ru', 'pt-BR']) {

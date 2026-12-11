@@ -79,3 +79,16 @@
   .run-heading { grid-template-columns: minmax(0,1fr); }
   .run-heading .workcenter-actions { grid-column: 1; grid-row: auto; }
 }
+
+.sheet-body.research-pane { align-content: start; grid-template-columns: minmax(0,1fr); }
+.sheet-body .research-filters { align-items: end; }
+.sheet-body .research-filters label:first-child { flex: 1 1 180px; }
+.sheet-body .research-filters input[type=number] { width: 96px; }
+.sheet-body .mlflow-list { max-height: min(34vh,320px); }
+.manifest-panel { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0,1fr); }
+.manifest-panel .research-filters > :first-child { flex: 1 1 170px; }
+.manifest-panel .btn { gap: 6px; display: inline-flex; align-items: center; min-height: 34px; }
+.experiment-facts { margin: 0; display: grid; grid-template-columns: minmax(0,auto) minmax(0,1fr); gap: 9px 18px; font-size: 13px; overflow-wrap: anywhere; }
+.experiment-facts dt { color: var(--text-dim); }
+.experiment-facts dd { margin: 0; font: 12px/1.5 var(--mono, monospace); }
+.research-detail summary { cursor: pointer; }

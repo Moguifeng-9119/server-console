@@ -18,7 +18,9 @@
 
 </details>
 
-## 0.19.0 更新
+## 0.20.0 更新
+
+- 依使用者、顯示記憶體與使用率查看 GPU 行程。開啟已核實的實驗、記錄環境、匯出 JSON，或透過 SSH 唯讀瀏覽 MLflow。
 
 - 依步數或執行時間對齊，最多可同時比較 8 次實驗。設定、警示與傳輸採用淺色半透明抽屜，可拖曳邊緣或用鍵盤調整寬度。
 
@@ -38,7 +40,7 @@
 
 - 診斷與不含憑據的設定備份協助復原及遷移。HTTPS Webhook 預設關閉；另行啟動的無介面採集器可在桌面關閉後保存歷史。
 
-[0.19.0 release notes](docs/RELEASE-v0.19.0.md) · [Validation](docs/VALIDATION-0.19.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## 開始使用
 
@@ -79,7 +81,7 @@ npm run test:workflow
 
 驗證記錄列出實機 SSH、桌面安裝包與十台模擬主機的測試結果、硬體配置與未驗證項目。
 
-[Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 語言與指南
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0 — 2026-12-12
+
+- Connect verified GPU processes to their experiment using a process tree and runner identity check.
+- Capture environment observations, preserve partial results and export redacted JSON per run.
+- Browse MLflow experiments and curves through a bounded read-only SSH channel.
+
+[Release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md)
+
 ## 0.19.0 — 2026-12-12
 
 - Introduce a light graphite theme, adjustable drawers, a neutral icon and new screenshots and animation across all ten README pages.

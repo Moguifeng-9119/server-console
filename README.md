@@ -18,7 +18,9 @@
 
 </details>
 
-## What changes in 0.19.0
+## What changes in 0.20.0
+
+- Inspect GPU processes by user, memory and utilization. Open a verified run, capture its environment, export JSON or browse MLflow through a read-only SSH connection.
 
 - Compare up to eight runs by step or elapsed time. Resize the translucent Settings, Alerts and Transfers drawers with a mouse or keyboard.
 
@@ -38,7 +40,7 @@
 
 - Diagnostics and credential-free configuration backups help recovery and migration. HTTPS webhooks are optional and disabled by default. A separately started headless collector can retain history while the desktop is closed.
 
-[0.19.0 release notes](docs/RELEASE-v0.19.0.md) · [Validation](docs/VALIDATION-0.19.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Get started
 
@@ -79,7 +81,7 @@ npm run test:workflow
 
 The validation ledger covers real SSH checks, packaged desktop tests and a ten-host simulation. It lists the exact scope and hardware.
 
-[Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Languages and guides
 

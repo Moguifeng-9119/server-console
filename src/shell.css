@@ -1,5 +1,6 @@
 /* Navigation, window chrome and inspectors are the only translucent surfaces. */
 :root {
+  --rim: inset 0 0 0 1px var(--glint);
   --sheet-shadow: 0 16px 56px rgb(0 0 0 / 15%), 0 3px 10px rgb(0 0 0 / 6%);
   --chrome: color-mix(in srgb, var(--bg-elev) 74%, transparent);
   --chrome-blur: blur(18px) saturate(0);
@@ -11,7 +12,6 @@ body { -webkit-font-smoothing: antialiased; }
 [data-theme="dark"] .desktop-titlebar { background: #202020; }
 .app {
   background: radial-gradient(ellipse 65% 58% at 6% 2%, var(--bg-hover), transparent), var(--bg);
-  --rim: inset 0 0 0 1px var(--glint);
 }
 .app .num { font-family: var(--font-ui); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .app :where(button, input, textarea, select, kbd) { font-family: inherit; }
@@ -343,8 +343,18 @@ body { -webkit-font-smoothing: antialiased; }
 @container server (max-width: 430px) {
   .server-content .gpu-list.matrix { grid-template-columns: minmax(0,1fr); }
 }
-.gpu-layout-toggle { float: right; margin-left: 12px; }
-.gpu-model-heading { min-height: 30px; padding-top: 5px; margin-bottom: 13px; }
+.gpu-section-heading, .ownership-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 12px; }
+.gpu-model-heading { flex: 1 1 180px; margin: 0; overflow-wrap: anywhere; }
+.ownership-tools input { flex: 1 1 140px; min-width: 0; }
+.ownership-tools .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ownership-tools strong { overflow-wrap: anywhere; }
+.ownership-row { display: grid; grid-template-columns: repeat(3,minmax(90px,1fr)) minmax(0,1.4fr); gap: 12px; padding: 13px 15px; margin: 8px 0; align-items: center; overflow-wrap: anywhere; }
+.ownership-row > div { display: grid; gap: 5px; }
+.ownership-row span { font-size: 12px; color: var(--text-dim); }
+.ownership-row .btn { min-width: 0; white-space: normal; }
+@container sheet (max-width: 595px) {
+  .ownership-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
 .gpu-list.matrix { gap: 12px; }
 .gpu-list.matrix .gpu-card { padding: 15px; }
 .gpu-card .h .idx { font: 600 14px var(--font-ui); }
@@ -400,3 +410,16 @@ body { -webkit-font-smoothing: antialiased; }
 .app .btn.danger { color: var(--text); }
 .app .btn.danger:hover:enabled { color: var(--crit); }
 .sheet .td-err { background: var(--bg-elev2); }
+
+.inspector-drawer .btn { background: var(--bg-elev); color: var(--text); border: 1px solid var(--edge); box-shadow: none; white-space: normal; }
+.inspector-drawer .btn:hover:enabled { background: var(--bg-hover); }
+.inspector-drawer .btn.primary { background: var(--text); color: var(--accent-ink); }
+.inspector-drawer .btn.primary:hover:enabled { background: var(--accent-2); }
+.inspector-drawer .btn, .inspector-drawer input, .inspector-drawer select { min-height: 32px; font-family: inherit; }
+.sheet-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 20px; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.sheet-body > :first-child { margin-top: 0; }
+.sheet-body > :last-child { margin-bottom: 0; }
+.sheet-body .card { box-shadow: none; }
+@container sheet (max-width: 560px) {
+  .sheet-body { padding: 14px; }
+}

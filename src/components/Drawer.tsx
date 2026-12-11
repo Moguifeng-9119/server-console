@@ -4,7 +4,7 @@ import { Maximize2, Minimize2, X, type LucideIcon } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 type Props = {
-  id: 'settings' | 'alerts' | 'transfer';
+  id: keyof typeof widths;
   icon: LucideIcon;
   title: string;
   children: ReactNode;
@@ -12,7 +12,7 @@ type Props = {
   tools?: ReactNode;
 };
 
-const widths = { settings: 680, alerts: 500, transfer: 860 };
+const widths = { settings: 680, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800 };
 
 export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Props) {
   const { t } = useTranslation();
@@ -42,7 +42,7 @@ export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Prop
   useDialogFocus(true, panel, onClose);
   const close = t(transfer ? 'transfer.close' : 'settings.close');
   const expand = t(expanded ? 'transfer.restore' : 'transfer.fullscreen');
-  const panelClass = transfer ? 'td-drawer' : id === 'alerts' ? 'alert-center' : 'drawer settings-drawer';
+  const panelClass = transfer ? 'td-drawer' : id === 'alerts' ? 'alert-center' : id === 'settings' ? 'drawer settings-drawer' : 'inspector-drawer';
   return (
     <div className={'sheet-overlay ' + (transfer ? 'td-root' : 'mask')} onMouseDown={(event) => {
       if (event.target === event.currentTarget && event.button === 0) onClose();

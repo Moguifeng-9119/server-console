@@ -1104,7 +1104,19 @@
     "selectionNote": "最新500件から最大8件を選択できます。",
     "selectComparison": "{{name}} を比較",
     "checkLaunch": "前回の起動を確認",
-    "metricMinimum": "最終値の下限"
+    "metricMinimum": "最終値の下限",
+    "reproduce": "再現情報",
+    "capture": "環境を記録",
+    "snapshots": "環境のスナップショット",
+    "dirty": "未コミットの変更あり",
+    "clean": "変更なし",
+    "dataset": "データセット ID（任意）",
+    "captureNote": "SSH で作業ツリーと現在のログイン環境を記録します。学習時とはバージョンが異なる場合があります。",
+    "mlflowNote": "SSH 経由でリモートの 127.0.0.1 にある MLflow を読み取ります。",
+    "mlflowRead": "実験を読み込む",
+    "more": "さらに読み込む",
+    "gpuProcesses": "GPU プロセス",
+    "pmonNote": "SM は演算使用率、MEM はメモリ活動を示します。確認済みの実験のみリンクし、取得できない値はダッシュで示します。"
   },
   "shell": {
     "sidebar": "サイドバーを切り替える",

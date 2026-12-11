@@ -73,8 +73,16 @@ function installProductFixture(language) {
     },
     workbenchRequest: (request) => {
       let data = [];
+      if (request.operation === 'gpuProcesses') {
+        const host = samples.find((item) => item.id === request.serverId);
+        data = { at: now, pmon: true, apps: true, rows: host.gpus.flatMap((gpu) => gpu.procs.map((proc) => ({
+          ...proc, index: gpu.index, sm: gpu.util, bandwidth: Math.round(gpu.util * .6), ...(gpu.index < 2 ? { runId: runs[0].id, run: runs[0].name } : {}),
+        }))) };
+      }
       if (request.operation === 'runList') data = runs;
-      if (request.operation === 'runGet') data = runs.find((item) => item.id === request.id);
+      if (request.operation === 'runGet') data = { ...runs.find((item) => item.id === request.id), manifests: [{ id: '25d10b', at: now - 3600000 }] };
+      if (request.operation === 'runManifestGet') data = { dataIdentifier: 'vision-set / 03', git: { available: true, commit: 'a7f568369c1dc23a5f590638299fa7a8667aa930', dirty: false },
+        runtime: { available: true, python: '3.12.4', pytorch: '2.7.0', pytorchCuda: '12.8' }, driver: { available: true, versions: ['570.133.20'] } };
       if (request.operation === 'runMetrics') {
         const points = Array.from({ length: 241 }, (_, i) => ({
           at: now - (240 - i) * 16250, step: i * 50, value: request.name === 'step' ? i * 50 :

@@ -1104,7 +1104,19 @@
     "selectionNote": "Selecciona hasta ocho de los 500 resultados más recientes.",
     "selectComparison": "Comparar {{name}}",
     "checkLaunch": "Comprobar el último inicio",
-    "metricMinimum": "Valor final mínimo"
+    "metricMinimum": "Valor final mínimo",
+    "reproduce": "Reproducibilidad",
+    "capture": "Registrar entorno",
+    "snapshots": "Instantáneas del entorno",
+    "dirty": "Cambios sin confirmar",
+    "clean": "Sin cambios",
+    "dataset": "ID de datos (opcional)",
+    "captureNote": "Consulta por SSH el repositorio y el entorno actual. Las versiones pueden diferir de las del entrenamiento.",
+    "mlflowNote": "Acceso de solo lectura a MLflow en 127.0.0.1 del servidor por SSH.",
+    "mlflowRead": "Cargar experimentos",
+    "more": "Cargar más",
+    "gpuProcesses": "Procesos GPU",
+    "pmonNote": "SM indica uso de cómputo y MEM actividad de memoria. Solo se enlazan ejecuciones verificadas. Los guiones indican valores no disponibles."
   },
   "shell": {
     "sidebar": "Alternar barra lateral",

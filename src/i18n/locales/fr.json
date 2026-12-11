@@ -1104,7 +1104,19 @@
     "selectionNote": "Sélectionnez jusqu’à huit des 500 derniers résultats.",
     "selectComparison": "Comparer {{name}}",
     "checkLaunch": "Vérifier le dernier lancement",
-    "metricMinimum": "Valeur finale minimale"
+    "metricMinimum": "Valeur finale minimale",
+    "reproduce": "Reproductibilité",
+    "capture": "Enregistrer l’environnement",
+    "snapshots": "Instantanés de l’environnement",
+    "dirty": "Modifications non validées",
+    "clean": "Aucune modification",
+    "dataset": "Identifiant du jeu de données (facultatif)",
+    "captureNote": "Lecture du dépôt et de l’environnement de connexion par SSH. Les versions actuelles peuvent différer de celles de l’entraînement.",
+    "mlflowNote": "Accès en lecture seule à MLflow sur l’hôte distant (127.0.0.1) via SSH.",
+    "mlflowRead": "Charger les expériences",
+    "more": "Charger plus",
+    "gpuProcesses": "Processus GPU",
+    "pmonNote": "SM indique la charge de calcul et MEM l’activité mémoire. Seules les exécutions vérifiées sont liées. Les tirets signalent les données absentes."
   },
   "shell": {
     "sidebar": "Afficher ou masquer la barre latérale",

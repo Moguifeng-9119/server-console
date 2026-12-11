@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useEffect, useMemo, useState, useRef } from 'react';
+import { lazy, Suspense, memo, useLayoutEffect, useEffect, useMemo, useState, useRef } from 'react';
 import { useStoreControls } from '../state';
 import { useTranslation } from 'react-i18next';
 import { freeGiB, gpuOwners, displaySample, gpuMetricAvailable } from '../resources';
@@ -8,6 +8,8 @@ import type { ProcessItem, Server } from '../types';
 import { ContextMenu } from './ContextMenu';
 import { HistoryPanel } from './HistoryPanel';
 import { useLiveServer } from '../telemetry/store';
+
+const GpuProcessDrawer = lazy(() => import('./GpuProcessDrawer'));
 
 type SortKey = 'pid' | 'user' | 'cpu' | 'mem' | 'rssMb' | 'state' | 'command';
 
@@ -49,6 +51,7 @@ function KpiStrip({ s, system, processes }: { s: Server; system: boolean; proces
 function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: (pid: number, x: number, y: number) => void; focusGpuIndex?: number; actionable: boolean }) {
   const { colorOf } = useStoreControls();
   const { t } = useTranslation();
+  const [inspect, setInspect] = useState(false);
   const [matrix, setMatrix] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('sc.gpu.matrix');
@@ -68,14 +71,14 @@ function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: 
 
   return (
     <>
-      {s.gpus.length >= 4 && (
-        <div className="gpu-layout-toggle">
-          <button className="btn mini" onClick={toggleMatrix} title={t('workbench.gpuLayout')}>
-            {t(matrix ? 'workbench.detailed' : 'workbench.compact')}
-          </button>
-        </div>
-      )}
-      <p className="gpu-model-heading">{[...new Set(s.gpus.map((g) => g.name))].join(' / ')}</p>
+      <div className="gpu-section-heading">
+        <p className="gpu-model-heading">{[...new Set(s.gpus.map((g) => g.name))].join(' / ')}</p>
+        {api && <button className="btn mini" onClick={() => setInspect(true)} aria-haspopup="dialog">{t('research.gpuProcesses')}</button>}
+        {s.gpus.length >= 4 && <button className="btn mini" onClick={toggleMatrix} title={t('workbench.gpuLayout')}>
+          {t(matrix ? 'workbench.detailed' : 'workbench.compact')}
+        </button>}
+      </div>
+      {inspect && <Suspense fallback={<p role="status">{t('research.loading')}</p>}><GpuProcessDrawer serverId={s.id} name={s.name} onClose={() => setInspect(false)} /></Suspense>}
       <div className={`gpu-list ${matrix ? 'matrix' : ''}`}>
       {s.gpus.map((g) => {
         const utilKnown = gpuMetricAvailable(g, 'util');

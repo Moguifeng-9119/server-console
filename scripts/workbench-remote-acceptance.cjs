@@ -58,6 +58,18 @@ async function main() {
         await manager.pollLog(watcher.id); const repeated = await history.request('runMetrics', { runId: task.remoteId, name: 'loss', axis: 'step' }); assert.equal(repeated.total, 3);
         item.research = { runPersisted: true, metricPoints: repeated.total, duplicatePoints: 0, syntheticNanOomEvidence: true };
         pass('real SSH task logs persist independent Run, curves and synthetic NaN/OOM evidence without duplicates');
+        const manifest = await require('../electron/reproducibility.cjs').collectManifest({ run, dataIdentifier: 'acceptance',
+          exec: (cmd, timeout) => manager.exec(host.cfg.id, cmd, timeout) });
+        const record = await history.request('runManifestSave', { runId: run.id, manifest });
+        const saved = await history.request('runManifestGet', { runId: run.id, id: record.id });
+        assert.equal(saved.dataIdentifier, 'acceptance');
+        item.environment = { python: saved.runtime.available, driver: saved.driver.available, git: saved.git.available };
+        assert(saved.runtime.available || saved.driver.available);
+        pass('explicit metadata observation round-trips through the SQLite worker');
+        const usage = await manager.request({ operation: 'gpuProcesses', serverId: host.cfg.id });
+        item.gpuInspection = { pmon: usage.pmon, apps: usage.apps, count: usage.rows.length };
+        assert(usage.pmon || usage.apps);
+        pass('GPU inspection distinguishes device capabilities from zero usage');
         const counts = { gpu: 0, system: 0, processes: 0 }; const failures = []; let streamed = false;
         scheduler = new TieredScheduler({ configs: () => [host.cfg], getConnection: () => conn, interval: () => 500,
           onObservation: (snapshot) => { if (snapshot.lastLane in counts) counts[snapshot.lastLane]++; streamed ||= snapshot.monitoring?.mode === 'stream'; },

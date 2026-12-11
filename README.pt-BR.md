@@ -18,7 +18,9 @@
 
 </details>
 
-## Novidades da 0.19.0
+## Novidades da 0.20.0
+
+- Consulte os processos da GPU por usuário, memória e utilização. Abra uma execução verificada, exporte o ambiente em JSON ou consulte o MLflow via SSH em modo somente leitura.
 
 - Compare até oito execuções por etapa ou tempo decorrido. Ajuste com o mouse ou teclado a largura dos painéis translúcidos de configurações, alertas e transferências.
 
@@ -38,7 +40,7 @@
 
 - Diagnóstico e backup de configuração sem credenciais ajudam na recuperação e migração. Webhooks HTTPS são opcionais e desativados inicialmente. Um coletor sem interface iniciado à parte mantém histórico com o aplicativo fechado.
 
-[0.19.0 release notes](docs/RELEASE-v0.19.0.md) · [Validation](docs/VALIDATION-0.19.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Primeiros passos
 
@@ -79,7 +81,7 @@ npm run test:workflow
 
 O registro de validação detalha testes reais de SSH, pacotes de desktop e uma simulação de dez servidores, incluindo o equipamento e o escopo.
 
-[Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Idiomas e guias
 

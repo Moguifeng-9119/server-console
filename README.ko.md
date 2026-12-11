@@ -18,7 +18,9 @@
 
 </details>
 
-## 0.19.0 변경 사항
+## 0.20.0 변경 사항
+
+- 사용자별 GPU 프로세스, 메모리 및 사용률을 확인하세요. 확인된 실행을 열어 환경을 JSON으로 내보내거나 SSH로 MLflow를 읽기 전용으로 살펴볼 수 있습니다.
 
 - 단계 또는 경과 시간에 따라 최대 8개의 실행을 비교합니다. 마우스나 키보드로 반투명 설정, 알림, 전송 패널의 너비를 조절합니다.
 
@@ -38,7 +40,7 @@
 
 - 진단과 자격 증명 없는 설정 백업으로 복구·이전을 돕습니다. HTTPS Webhook은 기본 비활성입니다. 별도 실행하는 헤드리스 수집기는 데스크톱 종료 후에도 기록을 저장합니다.
 
-[0.19.0 release notes](docs/RELEASE-v0.19.0.md) · [Validation](docs/VALIDATION-0.19.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## 시작하기
 
@@ -79,7 +81,7 @@ npm run test:workflow
 
 검증 기록에는 실제 SSH 연결, 데스크톱 패키지 및 모의 호스트 10대의 테스트 결과와 장비 및 검증 범위가 나와 있습니다.
 
-[Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 언어와 가이드
 

@@ -1104,7 +1104,19 @@
     "selectionNote": "Bis zu acht der letzten 500 Ergebnisse auswählen.",
     "selectComparison": "{{name}} vergleichen",
     "checkLaunch": "Letzten Start prüfen",
-    "metricMinimum": "Minimaler Endwert"
+    "metricMinimum": "Minimaler Endwert",
+    "reproduce": "Reproduzierbarkeit",
+    "capture": "Umgebung erfassen",
+    "snapshots": "Umgebungsstände",
+    "dirty": "Lokale Änderungen",
+    "clean": "Keine Änderungen",
+    "dataset": "Datensatz-ID (optional)",
+    "captureNote": "Arbeitsverzeichnis und aktuelle Anmeldeumgebung über SSH erfassen. Die Versionen können von denen beim Training abweichen.",
+    "mlflowNote": "MLflow auf 127.0.0.1 des Servers über SSH lesen.",
+    "mlflowRead": "Experimente laden",
+    "more": "Mehr laden",
+    "gpuProcesses": "GPU-Prozesse",
+    "pmonNote": "SM zeigt Rechenauslastung, MEM Speicheraktivität. Nur bestätigte Läufe sind verknüpft. Striche stehen für fehlende Werte."
   },
   "shell": {
     "sidebar": "Seitenleiste umschalten",

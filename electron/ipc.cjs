@@ -878,13 +878,29 @@ function registerIpc() {
       }
     },
   }).init();
+  const manifestCaptures = new Set();
   ipcMain.handle('workbench:request', wrap(async (req) => {
+    if (req?.operation === 'mlflow') return require('./mlflow.cjs').mlflow(await getConn(req.serverId), req);
     if (req?.operation === 'taskSave' && req.workspaceId && !productivity?.data.workspaces.some((workspace) => workspace.id === req.workspaceId && workspace.serverId === req.serverId)) throw new Error('Workspace belongs to a different server or no longer exists');
-    if (['runList', 'runGet', 'runMetrics', 'runDelete'].includes(req?.operation)) {
+    if (['runList', 'runGet', 'runMetrics', 'runDelete', 'runManifestCapture', 'runManifestGet'].includes(req?.operation)) {
       if (req.operation === 'runList') return historyStore.request('runList', { serverId: req.serverId, workspaceId: req.workspaceId, limit: req.limit, metric: req.metric, minimum: req.minimum, maximum: req.maximum });
       const run = await historyStore.request('runGet', { id: req.id || req.runId });
       if (req.serverId && run.serverId !== req.serverId) throw new Error('Run belongs to a different server');
       if (req.operation === 'runGet') return run;
+      if (req.operation === 'runManifestGet') return historyStore.request('runManifestGet', { runId: run.id, id: req.manifestId });
+      if (req.operation === 'runManifestCapture') {
+        if (manifestCaptures.has(run.id)) throw new Error('A snapshot is already in progress');
+        manifestCaptures.add(run.id);
+        try {
+          const connection = await getConn(run.serverId);
+          const manifest = await require('./reproducibility.cjs').collectManifest({
+            run, dataIdentifier: req.dataIdentifier,
+            exec: (command, timeout) => workbench.exec(run.serverId, command, timeout),
+          });
+          if (connection !== await getConn(run.serverId)) throw new Error('SSH destination changed during capture');
+          return historyStore.request('runManifestSave', { runId: run.id, manifest });
+        } finally { manifestCaptures.delete(run.id); }
+      }
       if (req.operation === 'runDelete') { if (['starting', 'running', 'unknown'].includes(run.status)) throw new Error('Reconcile a live run before deleting it'); return workbench.deleteRun(run.id); }
       return historyStore.request('runMetrics', { runId: run.id, name: req.name, axis: req.axis, limit: req.limit });
     }

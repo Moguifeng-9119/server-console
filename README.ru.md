@@ -18,7 +18,9 @@
 
 </details>
 
-## Новое в 0.19.0
+## Новое в 0.20.0
+
+- Просматривайте процессы GPU, пользователей, память и загрузку. Переходите к проверенным запускам, сохраняйте окружение в JSON и читайте данные MLflow по SSH.
 
 - Сравнивайте до восьми запусков по шагам или времени. Ширину полупрозрачных панелей настроек, оповещений и передач можно менять мышью или с клавиатуры.
 
@@ -38,7 +40,7 @@
 
 - Диагностика и резервирование настроек без учётных данных помогают восстановлению. HTTPS Webhook необязателен и изначально выключен. Отдельный фоновый сборщик хранит историю при закрытом приложении.
 
-[0.19.0 release notes](docs/RELEASE-v0.19.0.md) · [Validation](docs/VALIDATION-0.19.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Начало работы
 
@@ -79,7 +81,7 @@ npm run test:workflow
 
 Журнал проверок содержит результаты испытаний SSH на реальном сервере, настольных пакетов и имитации десяти серверов, а также сведения об оборудовании и границах проверки.
 
-[Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Языки и руководства
 

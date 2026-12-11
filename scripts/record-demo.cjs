@@ -68,7 +68,11 @@ async function capture(browser, url) {
     await shoot(page, 'gpu-filter', 1400);
     await page.locator('.resource-actions button').first().click();
     await page.waitForSelector('.gpu-list.matrix');
-    await shoot(page, 'gpu-matrix', 1750);
+    await shoot(page, 'gpu-matrix', 1600);
+    await page.getByRole('button', { name: 'GPU processes', exact: true }).click();
+    await page.waitForSelector('.ownership-row');
+    await shoot(page, 'gpu-processes', 1600);
+    await page.keyboard.press('Escape');
     await page.locator('.gpu-model-heading').locator('..').getByRole('button', { name: require('../src/i18n/locales/en.json').workbench.detailed, exact: true }).click();
     await shoot(page, 'gpu-panel');
     await tab(1); await page.waitForSelector('.proc tbody tr');
@@ -100,7 +104,10 @@ async function capture(browser, url) {
     await home();
     await page.locator('.home-view-switch button').last().click();
     await page.waitForSelector('.training-chart canvas');
-    await shoot(page, 'experiments', 2400);
+    await shoot(page, 'experiments', 2200);
+    await page.getByRole('button', { name: 'Reproducibility', exact: true }).click();
+    await page.waitForSelector('.experiment-facts');
+    await shoot(page, 'reproducibility', 1700);
     await page.locator('.home-view-switch button').first().click();
     await page.locator('.sidebar-foot button').last().click();
     await shoot(page, 'settings-en', 1600);
