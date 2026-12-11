@@ -9,7 +9,7 @@
 | Remote tasks | The test job exited with code 7 and produced three loss values, including a gap. Log replay preserved the point count. The owned directory was removed. Another host closed the SSH connection before handshake |
 | Local Windows package | 24 terminal, 36 native layout and 15 packaged checks passed. Local build skipped optional native rebuild |
 | Load | 60 cached switches at 250% scale on a Ryzen 9 8945HX with 31 GiB RAM. Ten loopback SSH hosts, eight simulated GPUs each, 200 ms input and two overlapping SFTP uploads. P95 38.6 ms, main-loop P99 23.4 ms, 24 MiB hash-verified |
-| Distribution | Pending validation on all three platforms |
+| Distribution | [Source CI](https://github.com/Moguifeng-9119/server-console/actions/runs/48894641433) and [desktop packages](https://github.com/Moguifeng-9119/server-console/actions/runs/48894644542) passed for `a795229` on Linux, macOS and Windows, including the NSIS upgrade from v0.19.0. Windows source CI passed on a second attempt after a timeout during the first page navigation. |
 
 The MLflow fixture covers the [REST request contracts](https://mlflow.org/docs/latest/api_reference/rest-api.html).
 The live GPU check covers a single driver configuration. Driver support varies by
