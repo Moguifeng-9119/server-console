@@ -118,6 +118,7 @@
       "icon": "build/icon.ico"
     },
     "mac": {
+      "files": ["!**/node_modules/ssh2/lib/protocol/crypto/build/**"],
       "target": [
         "dmg",
         "zip"
