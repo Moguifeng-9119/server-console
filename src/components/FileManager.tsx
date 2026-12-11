@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, File as FileIcon, Folder, FolderPlus, Home, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { useStoreControls } from '../state';
@@ -98,24 +99,35 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
   const [image, setImage] = useState<{ name: string; url: string; truncated: boolean } | null>(null);
   const [csv, setCsv] = useState<{ name: string; text: string; truncated: boolean } | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
-  const remoteRevision = useRef(0), localRevision = useRef(0), explicitDirectory = useRef(false);
+  const remoteRevision = useRef(0), localRevision = useRef(0), previewRevision = useRef(0);
   const [relay, setRelay] = useState<{ sel: FileEntry[] } | null>(null);
 
   const [menu, setMenu] = useState<{ x: number; y: number; side: 'local' | 'remote'; entry: FileEntry } | null>(null);
 
-  // 初次进入：定位到本地家目录与远程家目录
+  const home = async (side: 'local' | 'remote') => {
+    if (!api) return;
+    const revision = side === 'local' ? localRevision : remoteRevision;
+    const request = ++revision.current;
+    if (side === 'remote') { setSearching(false); previewRevision.current++; }
+    try {
+      if (side === 'local') {
+        const path = await api.localHome();
+        if (request === revision.current) await loadLocal(path);
+      } else {
+        const result = await api.sftpHome(serverId);
+        if (request !== revision.current) return;
+        if (!result.ok || !result.data) throw new Error(result.error || t('files.sftpUnavailable'));
+        await loadRemote(result.data);
+      }
+    } catch (error) {
+      if (request === revision.current) (side === 'local' ? setLocal : setRemote)((pane) => ({ ...pane, loading: false, err: msg(error) }));
+    }
+  };
+
   useEffect(() => {
     if (!api) return;
-    let disposed = false;
-    // The remote connection must not delay showing the local directory.
-    void api.localHome().then((home) => { if (!disposed) return loadLocal(home); })
-      .catch((e) => { if (!disposed) setLocal((p) => ({ ...p, loading: false, err: msg(e) })); });
-    void api.sftpHome(serverId).then((hr) => {
-      if (disposed || explicitDirectory.current) return;
-      if (hr.ok && hr.data) return loadRemote(hr.data);
-      setRemote((p) => ({ ...p, loading: false, err: hr.error || t('files.sftpUnavailable') }));
-    }).catch((e) => { if (!disposed) setRemote((p) => ({ ...p, loading: false, err: msg(e) })); });
-    return () => { disposed = true; };
+    void home('local');
+    void home('remote');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverId]);
 
@@ -125,7 +137,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
     const request = ++localRevision.current;
     const target = dir ?? local.cwd;
     setLocal((p) => ({ ...p, loading: true, err: '' }));
-    const r: IpcResult<DirListing> = await api.localList(target);
+    const r: IpcResult<DirListing> = await api.localList(target).catch((error) => ({ ok: false, error: msg(error) }));
     if (request !== localRevision.current) return;
     setLocal((p) =>
       r.ok && r.data
@@ -137,10 +149,12 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
   const loadRemote = async (dir?: string) => {
     if (!api) return;
     const request = ++remoteRevision.current;
+    previewRevision.current++;
+    setSearching(false);
     const target = dir ?? remote.cwd;
     setRemote((p) => ({ ...p, loading: true, err: '' }));
     setResults(null);
-    const r = await api.sftpList(serverId, target);
+    const r: IpcResult<DirListing> = await api.sftpList(serverId, target).catch((error) => ({ ok: false, error: msg(error) }));
     if (request !== remoteRevision.current) return;
     setRemote((p) =>
       r.ok && r.data
@@ -153,11 +167,11 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
     const navigate = (event?: Event) => {
       if (event && (event as CustomEvent<{ serverId: string }>).detail?.serverId !== serverId) return;
       const directory = takeFilesPath(serverId);
-      if (directory) { explicitDirectory.current = true; void loadRemote(directory); }
+      if (directory) void loadRemote(directory);
     };
-    const requests = remoteRevision, localRequests = localRevision;
+    const requests = remoteRevision, localRequests = localRevision, previews = previewRevision;
     navigate(); window.addEventListener('sc:files-path', navigate);
-    return () => { requests.current++; localRequests.current++; window.removeEventListener('sc:files-path', navigate); };
+    return () => { requests.current++; localRequests.current++; previews.current++; window.removeEventListener('sc:files-path', navigate); };
     // Navigation requests carry a server ID and consume a single queued path.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverId]);
@@ -165,13 +179,11 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
   // ---------- 选中 ----------
   // 单击=单选、Ctrl/Cmd=加减选、Shift=从锚点范围选；Esc 清空、Ctrl+A 全选（见下方全局键盘）
   const [anchor, setAnchor] = useState<{ local: string | null; remote: string | null }>({ local: null, remote: null });
-  const [lastPane, setLastPane] = useState<'local' | 'remote'>('remote');
 
   const keyOfSide = (side: 'local' | 'remote', e: FileEntry) => (side === 'local' ? e.path || e.name : e.name);
 
   const toggleSelect = (side: 'local' | 'remote', key: string, ev: Pick<React.MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>) => {
     const set = side === 'local' ? setLocal : setRemote;
-    setLastPane(side);
     const sorted = side === 'local' ? sortedLocal : sortedRemote;
     if (ev.shiftKey && anchor[side]) {
       const keys = sorted.map((e) => keyOfSide(side, e));
@@ -180,7 +192,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
       if (i1 >= 0 && i2 >= 0) {
         const [lo, hi] = i1 < i2 ? [i1, i2] : [i2, i1];
         set((p) => {
-          const next = { ...p.selected };
+          const next: Record<string, boolean> = Object.assign(Object.create(null), p.selected);
           for (let i = lo; i <= hi; i++) next[keys[i]] = true;
           return { ...p, selected: next };
         });
@@ -193,7 +205,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
       return;
     }
     set((p) => {
-      const next = { ...p.selected };
+      const next: Record<string, boolean> = Object.assign(Object.create(null), p.selected);
       if (next[key]) delete next[key];
       else next[key] = true;
       return { ...p, selected: next };
@@ -214,7 +226,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
   // 注意：远程选中态的 key 与 FilePane 的 keyOf 保持一致，都用文件名 e.name
   // （历史 bug：这里曾用完整路径 cwd/name 去查，导致勾选永远匹配不上、下载/互传拿到 0 项）
   const selectedRemote = (): FileEntry[] =>
-    remote.entries.filter((e) => remote.selected[e.name]).map((e) => ({ ...e, path: remoteFull(e) }));
+    remote.entries.filter((e) => remote.selected[e.name] === true).map((e) => ({ ...e, path: remoteFull(e) }));
   const selectedLocal = () => local.entries.filter((e) => e.path && local.selected[e.path]);
 
   const showTransfers = () => window.dispatchEvent(new CustomEvent('sc:show-transfers'));
@@ -330,12 +342,18 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
   };
 
   const runSearch = async () => {
-    if (!searchKw.trim() || !api) return;
+    if (!searchKw.trim() || !api || searching || remote.loading || !remote.cwd) return;
+    const request = ++remoteRevision.current;
+    previewRevision.current++;
     setSearching(true);
-    const r = await api.sftpSearch(serverId, remote.cwd, searchKw.trim());
-    setSearching(false);
-    if (r.ok && r.data) setResults(r.data.paths);
-    else pushToast({ level: 'error', title: t('files.searchFail'), detail: r.error });
+    try {
+      const r = await api.sftpSearch(serverId, remote.cwd, searchKw.trim());
+      if (request !== remoteRevision.current) return;
+      if (!r.ok || !r.data) throw new Error(r.error || t('files.searchFail'));
+      setResults(r.data.paths);
+    } catch (error) {
+      if (request === remoteRevision.current) pushToast({ level: 'error', title: t('files.searchFail'), detail: msg(error) });
+    } finally { if (request === remoteRevision.current) setSearching(false); }
   };
 
   const remoteChmod = (e: FileEntry) => {
@@ -346,7 +364,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
       value: curOctal,
       onOk: async (v) => {
         const mode = parseInt(v.trim(), 8);
-        if (Number.isNaN(mode)) {
+        if (!/^[0-7]{3,4}$/.test(v.trim())) {
           pushToast({ level: 'error', title: t('files.invalidMode'), detail: t('files.invalidModeDetail') });
           return;
         }
@@ -362,8 +380,10 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
     const onKey = (e: KeyboardEvent) => {
       if (results || ask || confirm || viewer || relay || menu) return;
       if (!(e.target instanceof HTMLElement) || !e.target.closest('.fm') || e.target.closest('[role="dialog"], [aria-modal="true"]')) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const lastPane = e.target.closest<HTMLElement>('.fm-pane')?.dataset.side;
+      if (lastPane !== 'local' && lastPane !== 'remote') return;
+      if (e.target.closest('input:not([type=checkbox]), textarea, select, [contenteditable=true], .fm-pane-head') || e.isComposing) return;
+      if (e.key === 'Delete' && (!e.target.closest('.fm-table tbody') || e.repeat)) return;
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         e.preventDefault();
@@ -413,22 +433,25 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
     }
     if (side === 'remote') {
       const full = remoteFull(e);
+      const request = ++previewRevision.current;
+      const failed = (error: unknown) => {
+        if (request === previewRevision.current) pushToast({ level: 'warn', title: t('files.readFail'), detail: msg(error) });
+      };
       // 双击文件：图片/CSV 在线预览，其余尝试文本查看
       if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(e.name)) {
         api?.sftpReadBinary(serverId, full).then((r) => {
+          if (request !== previewRevision.current) return;
           if (r.ok && r.data) setImage({ name: e.name, url: 'data:' + r.data.mime + ';base64,' + r.data.data, truncated: r.data.truncated });
           else pushToast({ level: 'warn', title: t('files.readFail'), detail: r.error });
-        });
+        }).catch(failed);
       } else if (/\.csv$/i.test(e.name)) {
         api?.sftpReadText(serverId, full, false).then((r) => {
+          if (request !== previewRevision.current) return;
           if (r.ok && r.data) setCsv({ name: e.name, text: r.data.text, truncated: r.data.truncated });
           else pushToast({ level: 'warn', title: t('files.readFail'), detail: r.error });
-        });
+        }).catch(failed);
       } else {
-        api?.sftpReadText(serverId, full, false).then((r) => {
-          if (r.ok) setViewer({ path: full, name: e.name, size: e.size });
-          else pushToast({ level: 'warn', title: t('files.textUnavailable'), detail: r.error });
-        });
+        setViewer({ path: full, name: e.name, size: e.size });
       }
     }
   };
@@ -444,10 +467,10 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
           className="mini"
           placeholder={t('files.searchPh')}
           value={searchKw}
-          onChange={(e) => setSearchKw(e.target.value)}
+          onChange={(e) => { if (searching) { remoteRevision.current++; setSearching(false); } setSearchKw(e.target.value); }}
           onKeyDown={(e) => e.key === 'Enter' && runSearch()}
         />
-        <button className="btn" disabled={searching} onClick={runSearch}>
+        <button className="btn" disabled={searching || !remote.cwd || remote.loading || !searchKw.trim()} onClick={runSearch}>
           {t('files.searchBtn')}
         </button>
         {results && (
@@ -486,7 +509,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
             {t('files.found', { n: results.length })}
           </div>
           {results.map((p) => (
-            <div
+            <button
               key={p}
               className="fm-search-row mono"
               onClick={() => {
@@ -495,23 +518,24 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
               }}
             >
               {p}
-            </div>
+            </button>
           ))}
         </div>
       ) : (
         <div
           ref={panesRef}
           className="fm-panes"
-          style={{ gridTemplateColumns: `${paneSplit}fr 96px ${100 - paneSplit}fr` }}
+          style={{ gridTemplateColumns: `minmax(0, ${paneSplit}fr) clamp(98px, 10cqw, 128px) minmax(0, ${100 - paneSplit}fr)` }}
         >
           <FilePane
+            active={active}
             title={t('files.local')}
             state={local}
             sorted={sortedLocal}
             sort={localSort}
             setSort={setLocalSort}
             onUp={() => loadLocal(parentLocal(local.cwd))}
-            onHome={() => api?.localHome().then(loadLocal)}
+            onHome={() => void home('local')}
             onReload={() => loadLocal()}
             onAddress={(v) => loadLocal(v)}
             onOpen={(e) => openEntry('local', e)}
@@ -538,10 +562,10 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
                 localStorage.setItem('sc.fm.split', '50');
               }}
             />
-            <button className="btn primary" title={t('files.uploadTitle')} onClick={() => doUpload(selectedLocal().map((e) => e.path || ''))}>
+            <button className="btn primary" disabled={!Object.keys(local.selected).length} title={t('files.uploadTitle')} onClick={() => doUpload(selectedLocal().map((e) => e.path || ''))}>
               {t('files.upload')} <ArrowRight size={13} />
             </button>
-            <button className="btn primary" title={t('files.downloadTitle')} onClick={() => doDownload(selectedRemote())}>
+            <button className="btn primary" disabled={!Object.keys(remote.selected).length} title={t('files.downloadTitle')} onClick={() => doDownload(selectedRemote())}>
               <ArrowLeft size={13} /> {t('files.download')}
             </button>
           </div>
@@ -556,17 +580,14 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
             onDrop={onDrop}
           >
             <FilePane
+              active={active}
               title={t('files.remote', { name: cfg?.name ?? '' })}
               state={remote}
               sorted={sortedRemote}
               sort={remoteSort}
               setSort={setRemoteSort}
               onUp={() => loadRemote(parentPosix(remote.cwd))}
-              onHome={() => {
-                api?.sftpHome(serverId).then((r) => {
-                  if (r.ok && r.data) loadRemote(r.data);
-                });
-              }}
+              onHome={() => void home('remote')}
               onReload={() => loadRemote()}
               onAddress={(v) => loadRemote(v)}
               onOpen={(e) => openEntry('remote', e)}
@@ -590,7 +611,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
                 {isDirLike(menu.entry) ? t('files.downloadFolder') : t('files.downloadHere')}
               </button>
               {!isDirLike(menu.entry) && (
-                <button onClick={() => { setViewer({ path: remoteFull(menu.entry), name: menu.entry.name, size: menu.entry.size }); setMenu(null); }}>
+                <button onClick={() => { previewRevision.current++; setViewer({ path: remoteFull(menu.entry), name: menu.entry.name, size: menu.entry.size }); setMenu(null); }}>
                   {t('files.viewText')}
                 </button>
               )}
@@ -689,6 +710,7 @@ export const FileManager = memo(FileManagerImpl);
 
 // Retain visited file panes and directory state across server/tab navigation.
 export function FileWorkspace({ serverIds, activeServerId }: { serverIds: string[]; activeServerId: string | null }) {
+  const { configs } = useStoreControls();
   const [visited, setVisited] = useState<string[]>([]);
   useEffect(() => {
     setVisited((previous) => {
@@ -698,12 +720,17 @@ export function FileWorkspace({ serverIds, activeServerId }: { serverIds: string
     });
   }, [serverIds, activeServerId]);
   const mounted = activeServerId && !visited.includes(activeServerId) ? [...visited, activeServerId] : visited;
-  return <>{mounted.filter((id) => serverIds.includes(id)).map((id) => <div key={id} hidden={id !== activeServerId}><FileManager serverId={id} active={id === activeServerId} /></div>)}</>;
+  return <>{mounted.filter((id) => serverIds.includes(id)).map((id) => {
+    const config = configs.find((entry) => entry.id === id);
+    const key = JSON.stringify([id, config?.host, config?.port, config?.username, config?.proxyJump]);
+    return <div className="file-workspace" key={key} hidden={id !== activeServerId}><FileManager serverId={id} active={id === activeServerId} /></div>;
+  })}</>;
 }
 
 function FilePane({
-  title, state, sorted, sort, setSort, onUp, onHome, onReload, onAddress, onOpen, onToggle, onMenu, onMkdir, remote: isRemote,
+  active, title, state, sorted, sort, setSort, onUp, onHome, onReload, onAddress, onOpen, onToggle, onMenu, onMkdir, remote: isRemote,
 }: {
+  active: boolean;
   title: string;
   state: PaneState;
   sorted: FileEntry[];
@@ -724,10 +751,17 @@ function FilePane({
   useEffect(() => setAddr(state.cwd), [state.cwd]);
   const keyOf = (e: FileEntry) => (isRemote ? e.name : e.path || e.name);
 
-  // 大目录渐进渲染：几万行的 DOM 会冻结界面；数据仍是全量（排序/全选不受影响），只截断渲染
-  const [renderLimit, setRenderLimit] = useState(500);
-  useEffect(() => setRenderLimit(500), [state.cwd]);
-  const shown = sorted.slice(0, renderLimit);
+  const scroll = useRef<HTMLDivElement>(null);
+  const position = useRef(0);
+  const virtual = useVirtualizer({
+    enabled: active, initialOffset: () => position.current,
+    count: sorted.length, getScrollElement: () => scroll.current,
+    estimateSize: () => 34, overscan: 8, initialRect: { height: 520, width: 450 },
+  });
+  useEffect(() => { position.current = 0; if (scroll.current) scroll.current.scrollTop = 0; }, [state.cwd, sort.k, sort.asc]);
+  const rows = virtual.getVirtualItems();
+  const topGap = rows[0]?.start || 0;
+  const bottomGap = Math.max(0, virtual.getTotalSize() - (rows[rows.length - 1]?.end || 0));
 
   const th = (k: SortKey, label: string) => (
     <th aria-sort={sort.k === k ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
@@ -736,7 +770,7 @@ function FilePane({
   );
 
   return (
-    <div className="fm-pane">
+    <div className="fm-pane" data-side={isRemote ? 'remote' : 'local'}>
       <div className="fm-pane-head">
         <span className="fm-pane-title">{title}</span>
         <button className="btn mini" onClick={onHome} title={t('files.home')}>
@@ -761,33 +795,41 @@ function FilePane({
           onKeyDown={(e) => e.key === 'Enter' && onAddress((e.target as HTMLInputElement).value)}
         />
       </div>
-      <div className="fm-table-wrap">
+      <div className="fm-table-wrap" ref={scroll} onScroll={(event) => {
+        if (active && event.currentTarget.clientHeight) position.current = event.currentTarget.scrollTop;
+      }}>
         {state.loading && <div className="empty">{t('files.loading')}</div>}
         {state.err && <div className="empty" style={{ color: 'var(--crit)' }}>{state.err}</div>}
         {!state.loading && !state.err && (
-          <table className="fm-table">
+          <table className="fm-table" aria-rowcount={sorted.length + 1}>
             <thead>
               <tr>
                 {th('name', t('files.name'))}
                 {th('size', t('files.size'))}
                 <th>{t('files.perm')}</th>
                 {th('mtime', t('files.mtime'))}
+                <th aria-label={t('workbench.actions')} />
               </tr>
             </thead>
             <tbody>
-              {shown.map((e) => {
+              {topGap > 0 && <tr aria-hidden="true" className="fm-gap"><td colSpan={5} style={{ height: topGap }} /></tr>}
+              {rows.map((row) => {
+                const e = sorted[row.index];
                 const key = keyOf(e);
-                const sel = !!state.selected[key];
+                const sel = state.selected[key] === true;
                 return (
                   <tr
                     key={key}
+                    data-index={row.index}
+                    ref={virtual.measureElement}
+                    aria-rowindex={row.index + 2}
                     className={sel ? 'sel' : ''}
                     onKeyDown={(event) => {
                       if (event.shiftKey && event.key === 'F10') {
                         event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect(); onMenu(rect.left + 24, rect.top + 24, e);
                       }
                     }}
-                    onClick={(ev) => onToggle(key, ev)}
+                    onClick={(ev) => { ev.currentTarget.querySelector('button')?.focus({ preventScroll: true }); onToggle(key, ev); }}
                     onDoubleClick={() => onOpen(e)}
                     onContextMenu={(ev) => {
                       ev.preventDefault();
@@ -804,18 +846,15 @@ function FilePane({
                     </td>
                     <td className="num">{isDirLike(e) ? '—' : formatBytes(e.size)}</td>
                     <td className="mono">{e.rights || ''}</td>
-                    <td className="num">{fmtDate(e.mtime)} <button className="fm-inline" aria-label={`${t('workbench.actions')} · ${e.name}`} onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); if (!sel) onToggle(key, { ctrlKey: false, metaKey: false, shiftKey: false }); onMenu(rect.left, rect.bottom, e); }}>⋯</button></td>
+                    <td className="num">{fmtDate(e.mtime)}</td>
+                    <td><button className="fm-inline row-actions" aria-label={`${t('workbench.actions')} · ${e.name}`} onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); if (!sel) onToggle(key, { ctrlKey: false, metaKey: false, shiftKey: false }); onMenu(rect.left, rect.bottom, e); }}>⋯</button></td>
                   </tr>
                 );
               })}
-              {sorted.length > renderLimit && (
-                <tr className="fm-more">
-                  <td colSpan={4}><button className="fm-inline" onClick={() => setRenderLimit((v) => v + 2000)}>{t('files.more', { n: sorted.length - renderLimit })}</button></td>
-                </tr>
-              )}
+              {bottomGap > 0 && <tr aria-hidden="true" className="fm-gap"><td colSpan={5} style={{ height: bottomGap }} /></tr>}
               {sorted.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="empty">
+                  <td colSpan={5} className="empty">
                     {t('files.emptyDir')}
                   </td>
                 </tr>

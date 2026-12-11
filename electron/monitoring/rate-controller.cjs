@@ -24,7 +24,9 @@ class RateController {
     const next = Math.max(this.minHz, Math.min(this.maxHz, Number(hz) || this.minHz));
     if (next === this.desiredHz) return;
     this.desiredHz = next;
-    if (this.effectiveHz > this.desiredHz) {
+    // A foreground change removes a deliberate rate cap. Only network
+    // congestion needs additive recovery.
+    if (this.reason === 'normal' || this.effectiveHz > this.desiredHz) {
       this.effectiveHz = this.desiredHz;
     }
     this.lastAdjustAt = this.now();
@@ -67,6 +69,8 @@ class RateController {
           reason: this.reason,
         };
       }
+      this.state = 'streaming';
+      this.reason = 'normal';
     }
 
     return {

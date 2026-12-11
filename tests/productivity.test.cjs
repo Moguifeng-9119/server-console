@@ -159,3 +159,25 @@ describe('configuration persistence transactions', () => {
     expect(()=>instance.notificationSave({enabled:false})).toThrow(/in progress/);release();await applied;
   });
 });
+
+describe('Public diagnostics and notification recovery', () => {
+  it('redacts quoted arguments, prefixed secrets, URLs and JSON fields idempotently', () => {
+    const sample = "python trainer.py --token example1 --api-key 'example2 is private' --epochs 12 HF_TOKEN=example3 "
+      + '{"secret":"example4","auth_token":"example5"} https://name:example6@example.com?token=example7&flag=1';
+    const safe = redact(sample);
+    expect(safe).not.toMatch(/example\d|is private/); expect(safe).toContain('--epochs 12');
+    expect(redact(safe)).toBe(safe);
+    expect(redact({ token: 's', someToken: 's', clientSecret: 's', tokens_per_second: 47 })).toEqual({ tokens_per_second: 47 });
+  });
+  it('only enters cooldown after confirmed delivery, and resets when the target changes', async () => {
+    const deliver = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({ delivered: false }).mockResolvedValue({ delivered: true });
+    const { instance } = manager({ deliver });
+    instance.notificationSave({ enabled: true, url: 'https://notify.example/one' });
+    const fire = () => instance.dispatchEvent({ type: 'task-finished', title: 'done', serverId: 'a' });
+    await expect(fire()).rejects.toThrow('timeout');
+    expect((await fire()).delivered).toBe(false); expect((await fire()).delivered).toBe(true);
+    expect((await fire()).reason).toBe('cooldown');
+    instance.notificationSave({ enabled: true, url: 'https://notify.example/two' });
+    expect((await fire()).delivered).toBe(true); expect(deliver).toHaveBeenCalledTimes(4);
+  });
+});

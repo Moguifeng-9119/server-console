@@ -17,7 +17,7 @@ function installResearchFixture() {
     return async (request) => {
       state.calls.push(request); let data = [];
       switch (request.operation) {
-        case 'runList': data = state.runs.filter((r) => !request.serverId || r.serverId === request.serverId); break;
+        case 'runList': data = state.runs.filter((r) => (!request.serverId || r.serverId === request.serverId) && (!request.metric || ['failed', 'succeeded', 'stopped'].includes(r.status) && r.summary.some((point) => point.name === request.metric && point.value !== null && (request.maximum === undefined || point.value <= request.maximum)))); break;
         case 'runGet': data = state.runs.find((r) => r.id === request.id); break;
         case 'runMetrics': {
           const value = request.name === 'lr' ? 0.001 : 0.3;
@@ -87,6 +87,19 @@ async function main() {
     await page.locator('.research-run').filter({ hasText: 'Training B' }).click(); page.once('dialog', (dialog) => void dialog.accept());
     await page.locator('.research-detail').getByRole('button', { name: 'Remove', exact: true }).click(); await page.locator('.research-run').filter({ hasText: 'Training B' }).waitFor({ state: 'detached' }); pass('completed-run deletion is explicit and removes the selected record');
     await page.locator('.research-run').filter({ hasText: 'Training A' }).click(); await page.locator('.training-chart canvas').first().waitFor(); await page.screenshot({ path: path.join(output, 'experiments-en.png'), fullPage: true });
+    await page.getByLabel('Compare Training A', { exact: true }).check(); await page.getByLabel('Compare New training', { exact: true }).check();
+    await page.getByRole('button', { name: 'Compare runs (2/8)', exact: true }).click();
+    await page.locator('.research-comparison canvas').first().waitFor();
+    await page.getByLabel('Comparison axis', { exact: true }).selectOption('elapsed'); await page.locator('.research-comparison canvas').first().waitFor();
+    const comparisonDownload = page.waitForEvent('download'); await page.locator('.research-comparison').getByRole('button', { name: 'CSV', exact: true }).click();
+    const comparisonCsv = await comparisonDownload; await comparisonCsv.saveAs(path.join(output, comparisonCsv.suggestedFilename()));
+    assert(fs.readFileSync(path.join(output, comparisonCsv.suggestedFilename()), 'utf8').includes('run-a')); pass('selected experiments compare by step or elapsed time and export correctly identified runs');
+    await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    await page.getByLabel('Final metric name (completed runs)', { exact: true }).fill('loss'); await page.getByLabel('Maximum metric value', { exact: true }).fill('0.2');
+    await page.getByRole('button', { name: 'Apply filter', exact: true }).click(); await page.locator('.research-run').waitFor({ state: 'detached' });
+    pass('final-metric filters exclude active runs and results outside the selected bound');
+    await page.getByRole('button', { name: 'Clear filter', exact: true }).click(); await page.locator('.research-run').filter({ hasText: 'Training A' }).waitFor();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('sc:workbench', { detail: { serverId: 'fake1' } })));
     await page.getByRole('button', { name: 'Experiment workspaces', exact: true }).click();
     await page.locator('.workspace-card').getByRole('button', { name: 'Experiments', exact: true }).click();
@@ -112,7 +125,7 @@ async function main() {
     for (const language of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'ru', 'pt-BR']) {
       await page.evaluate((value) => localStorage.setItem('sc.lang', value), language); await page.reload(); await page.locator('.research-pane').waitFor();
       const catalog = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../src/i18n/locales', language + '.json'), 'utf8'));
-      await page.locator('.research-pane').getByRole('heading', { name: catalog.research.title, exact: true }).waitFor(); assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
+      await page.locator('.workbench-heading').getByRole('heading', { name: catalog.research.views.experiments, exact: true }).waitFor(); assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
     }
     pass('ten languages retain the experiment view without page overflow at 900px');
     await page.screenshot({ path: path.join(output, 'experiments-narrow.png'), fullPage: true }); assert.deepEqual(errors, []); pass('research workflows have no uncaught renderer errors');

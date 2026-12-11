@@ -7,9 +7,20 @@
 [Download](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![GPU-Ressourcen mehrerer Server](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>Ablauf ansehen</summary>
+
+![Ablauf ansehen](assets/demo/workflow.gif)
+
+</details>
 
 ## Neu in 0.19.0
+
+- Bis zu acht Läufe nach Schritt oder Laufzeit vergleichen. Die Breite der durchscheinenden Seitenleisten für Einstellungen, Warnungen und Übertragungen lässt sich per Maus oder Tastatur anpassen.
 
 - Persistente Trainingsläufe speichern Befehle, Parameter, Exit-Codes, JSONL/Text-Metriken, Kurven und Diagnosebelege. Die Startseite bietet Ressourcen und Experimente; Trainingsmetriken werden nach 30 Tagen automatisch gelöscht.
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## Prüfungen und Umfang
 
-Das aktuelle Prüfprotokoll enthält Befehle, Ergebnisse und offene Prüfungen. Zwei reale Linux-Hosts prüften GPU-Stream, drei Ebenen, Zähler und eine eigene Aufgabe mit Exitcode 7. Flotten, 100GB-Transfers, echtes Slurm/MIG und alle Installer sind damit nicht geprüft.
+Das Prüfprotokoll dokumentiert reale SSH-Tests, Desktop-Pakete und eine Simulation mit zehn Hosts einschließlich Testumgebung und Umfang.
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Sprachen und Anleitungen
 
-App und README bieten zehn Sprachen. Maschinell unterstützte Texte benötigen muttersprachliche Prüfung. Remoteausgabe bleibt unverändert. Bilder sind simulierte Beispiele älterer Versionen.
+App und README sind in zehn Sprachen verfügbar. Maschinell unterstützte Übersetzungen benötigen noch eine muttersprachliche Prüfung. Remote-Ausgaben behalten ihre Originalsprache. Bildschirmfotos und Demo zeigen simulierte Daten im hellen Design.
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[Experimente](assets/screenshots/experiments.png) · [Verlauf](assets/screenshots/history.png) · [Einstellungen](assets/screenshots/settings-en.png) · [Alle Bildschirmfotos](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

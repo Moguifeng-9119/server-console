@@ -1,7 +1,11 @@
 # Changelog
 
-## 0.19.0 — 2026-10-31
+## 0.19.0 — 2026-12-12
 
+- Introduce a light graphite theme, adjustable drawers, a neutral icon and new screenshots and animation across all ten README pages.
+- Preserve terminal sessions on server rename, handle delayed SSH replies and distinguish stale or partial measurements from zero.
+- Protect pending sync work and transfer groups during failures, bound SFTP stream waits and virtualize large directory listings.
+- Compare up to eight runs by step or elapsed time, filter by final metrics and export aligned series.
 - Add persistent training Runs, JSONL/text metric adapters, uPlot curves, CSV export and evidence for OOM, NaN, step stalls and full working-directory filesystems.
 - Add Resources/Experiments home views, workspace launch defaults, shared Zod validation and React Hook Form launch forms across ten languages.
 - Isolate log parsing and source fingerprints in workers; batch SQLite writes with ACK backpressure and retry deduplication.

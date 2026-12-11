@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
-import { ArrowUpDown, Search, Terminal, Bell } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useState, useRef, useCallback } from 'react';
+import { ArrowUpDown, Search, Bell, PanelLeft, LayoutGrid, SquareTerminal, PanelsTopLeft, FolderOpen, Settings, Import, ServerCog } from 'lucide-react';
 import { useStore } from './state';
 import { useTranslation } from 'react-i18next';
-import { isFreshSample } from './resources';
+import { isFreshSample, isFreshGpu, gpuMetricAvailable } from './resources';
 import { api } from './api';
 import type { Server } from './types';
 import { AlertCenter } from './components/AlertCenter';
@@ -10,19 +10,20 @@ import { useDialogFocus } from './hooks/useDialogFocus';
 import { Overview } from './components/Overview';
 import { ServerPanel } from './components/ServerPanel';
 import { TerminalWorkspace } from './components/TerminalPane';
-import { FileWorkspace } from './components/FileManager';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { ServerManager } from './components/ServerManager';
 import { ImportSshConfig } from './components/ImportSshConfig';
 import { ConfigWatchBanner } from './components/ConfigWatchBanner';
 import { TransferDrawer } from './components/TransferDrawer';
-import { ParallelCommand } from './components/ParallelCommand';
 import { HistoryDialog } from './components/HistoryDialog';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
-import { WorkCenter } from './components/WorkCenter';
 import { queueTerminalCommand, queueFilesPath } from './workbench-navigation';
 import { useTransfers } from './transfers';
 import type { SetStateAction } from 'react';
+
+const WorkCenter = lazy(() => import('./components/WorkCenter').then(({ WorkCenter }) => ({ default: WorkCenter })));
+const ParallelCommand = lazy(() => import('./components/ParallelCommand').then(({ ParallelCommand }) => ({ default: ParallelCommand })));
+const FileWorkspace = lazy(() => import('./components/FileManager').then(({ FileWorkspace }) => ({ default: FileWorkspace })));
 
 type ServerTab = 'gpu' | 'proc' | 'files' | 'term' | 'history';
 
@@ -48,7 +49,8 @@ function loadView(): { kind: 'overview' } | { kind: 'parallel' } | { kind: 'work
 }
 
 export default function App() {
-  const { pushToast, servers, theme, setTheme, toasts, dismissToast, alertRecords, demo, configs, sampleNow, refreshMs } = useStore();
+  const { pushToast, servers, theme, setTheme, toasts, dismissToast, alertRecords, demo, configs, configsReady, sampleNow, refreshMs } = useStore();
+  const [navHidden, setNavHidden] = useState(() => localStorage.getItem('sc.navHidden') === '1');
   const { t } = useTranslation();
   const tClose = t('settings.close');
   const tf = useTransfers();
@@ -84,7 +86,7 @@ export default function App() {
   useEffect(() => { void api?.setFocusedServer(focusedId); }, [focusedId]);
 
   // 上次页面对应的服务器已被删除 → 回总览
-  const serversReady = servers.length > 0;
+  const serversReady = demo ? servers.length > 0 : configsReady;
   useEffect(() => {
     if (serversReady && view.kind === 'server' && !servers.find((s) => s.id === view.id)) {
       setView({ kind: 'overview' });
@@ -98,17 +100,20 @@ export default function App() {
   }, []);
 
   // 2FA/MFA 键盘交互认证弹框（主进程广播提示问题，这里收集作答）
-  const [kiAsk, setKiAsk] = useState<{ reqId: string; title: string; prompts: string[]; values: string[] } | null>(null);
+  const [challenges, setChallenges] = useState<{ reqId: string; title: string; prompts: string[]; values: string[]; expires: number }[]>([]);
+  const kiAsk = challenges[0];
   useEffect(() => {
     if (!api) return;
     return api.onKeyboardInteractive(({ reqId, title, prompts }) => {
-      setKiAsk({ reqId, title, prompts, values: prompts.map(() => '') });
+      const expires = Date.now() + 120000;
+      setChallenges((previous) => previous.some((item) => item.reqId === reqId) ? previous
+        : [...previous, { reqId, title, prompts, values: prompts.map(() => ''), expires }]);
     });
   }, []);
-  const submitKi = () => {
+  const submitKi = (cancel = false) => {
     if (!kiAsk || !api) return;
-    void api.submitInteractive(kiAsk.reqId, kiAsk.values);
-    setKiAsk(null);
+    void api.submitInteractive(kiAsk.reqId, cancel ? [] : kiAsk.values).catch((error) => pushToast({ level: 'error', title: t('backend.error'), detail: String(error) }));
+    setChallenges((items) => items.filter((item) => item.reqId !== kiAsk.reqId));
   };
 
   // Ctrl+K 命令面板
@@ -136,10 +141,22 @@ export default function App() {
   const selectTab = useCallback((tab: ServerTab) => setView((v) => v.kind === 'server' ? { ...v, tab } : v), [setView]);
   const serverIds = useMemo(() => configs.length && !demo ? configs.map((s) => s.id) : servers.map((s) => s.id), [configs, demo, servers]);
 
+  const filesActive = view.kind === 'server' && view.tab === 'files';
+  const [filesVisited, setFilesVisited] = useState(filesActive);
+  useEffect(() => { if (filesActive) setFilesVisited(true); }, [filesActive]);
+  const loadingPane = <div role="status" className="empty">{t('research.loading')}</div>;
+
   const quitRef = useRef<HTMLDivElement>(null);
   const kiRef = useRef<HTMLDivElement>(null);
   useDialogFocus(quitAsk, quitRef, () => setQuitAsk(false));
-  useDialogFocus(!!kiAsk, kiRef, () => { if (kiAsk) void api?.submitInteractive(kiAsk.reqId, kiAsk.prompts.map(() => '')); setKiAsk(null); });
+  useDialogFocus(!!kiAsk, kiRef, () => submitKi(true));
+  const challengeId = kiAsk?.reqId, expiresAt = kiAsk?.expires;
+  useEffect(() => {
+    if (!challengeId) return;
+    kiRef.current?.querySelector('input')?.focus();
+    const timer = setTimeout(() => setChallenges((items) => items.filter((item) => item.reqId !== challengeId && item.expires > Date.now())), Math.max(1, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [challengeId, expiresAt]);
 
   const paletteActions = useMemo<PaletteAction[]>(
     () => [
@@ -213,7 +230,8 @@ export default function App() {
   }, [servers, t]);
 
   const renderServerItem = (s: Server) => {
-    const avg = s.gpus.length ? s.gpus.reduce((a, g) => a + g.util, 0) / s.gpus.length : 0;
+    const known = s.gpus.filter((gpu) => gpuMetricAvailable(gpu, 'util') && (demo || isFreshGpu(gpu, refreshMs, sampleNow)));
+    const avg = known.length ? known.reduce((a, g) => a + g.util, 0) / known.length : null;
     return (
       <div
         key={s.id}
@@ -223,7 +241,7 @@ export default function App() {
       >
         <i className={`dot ${s.status}`} />
         <button className="nav-server" onClick={() => openServer(s.id)} onDoubleClick={() => openServer(s.id, 'files')} aria-current={view.kind === 'server' && view.id === s.id ? 'page' : undefined}>{s.name}</button>
-        <span className="sub mono">{s.status === 'online' && isFreshSample(s, demo, refreshMs, sampleNow) ? `${Math.round(avg)}%` : '—'}</span>
+        <span className="sub num">{avg != null && s.status === 'online' && isFreshSample(s, demo, refreshMs, sampleNow) ? `${Math.round(avg)}%` : '—'}</span>
         <button
           className="nav-files"
           title={t('nav.files')}
@@ -232,7 +250,7 @@ export default function App() {
             openServer(s.id, 'files');
           }}
         >
-          {t('nav.files')}
+          <FolderOpen size={15} aria-label={t('nav.files')} />
         </button>
       </div>
     );
@@ -241,12 +259,10 @@ export default function App() {
   return (
     <>
     <div className="desktop-titlebar" aria-hidden="true"><span>ServerConsole</span></div>
-    <div className="app" style={{ gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
-      <aside className="sidebar">
+    <div className={'app' + (navHidden ? ' sidebar-hidden' : '')} style={{ gridTemplateColumns: `${navHidden ? 0 : sidebarWidth}px minmax(0, 1fr)` }}>
+      <aside id="server-sidebar" className="sidebar" hidden={navHidden}>
         <div className="brand">
-          <span className="brand-mark" title="ServerConsole">
-            <Terminal size={13} strokeWidth={2.6} />
-          </span>
+          <img className="brand-mark" src={new URL('../assets/icon.svg', import.meta.url).href} alt="" width="30" height="30" />
           ServerConsole <small>v{__APP_VERSION__}</small>
         </div>
         <nav className="nav">
@@ -254,20 +270,20 @@ export default function App() {
             className={`nav-item ${view.kind === 'overview' ? 'active' : ''}`}
             onClick={() => setView({ kind: 'overview' })}
           >
-            <span>{t('nav.overview')}</span>
+            <LayoutGrid size={16} /><span>{t('nav.overview')}</span>
             <span className="sub">{servers.filter((s) => s.status === 'online').length}/{servers.length}</span>
           </button>
           <button
             className={`nav-item ${view.kind === 'parallel' ? 'active' : ''}`}
             onClick={() => setView({ kind: 'parallel' })}
           >
-            <span>{t('nav.parallel')}</span>
+            <SquareTerminal size={16} /><span>{t('nav.parallel')}</span>
           </button>
           <button
             className={`nav-item ${view.kind === 'workcenter' ? 'active' : ''}`}
             onClick={() => setView({ kind: 'workcenter' })}
           >
-            <span>{t('nav.workcenter', '任务')}</span>
+            <PanelsTopLeft size={16} /><span>{t('nav.workcenter', '任务')}</span>
           </button>
           {!hasGroups && <div className="note" style={{ padding: '10px 10px 4px' }}>{t('nav.servers')}</div>}
           {hasGroups
@@ -286,13 +302,13 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <button className="btn" style={{ paddingInline: 4 }} onClick={() => setImportOpen(true)}>
-            {t('nav.import')}
+            <Import size={16} />{t('nav.import')}
           </button>
           <button className="btn" onClick={() => setManagerOpen(true)}>
-            {t('nav.servers')}
+            <ServerCog size={16} />{t('nav.servers')}
           </button>
           <button className="btn" onClick={() => setSettingsOpen(true)}>
-            {t('nav.settings')}
+            <Settings size={16} />{t('nav.settings')}
           </button>
         </div>
         <div
@@ -308,9 +324,11 @@ export default function App() {
 
       <main className="main">
         <header className="topbar">
+          <button className="nav-toggle" aria-label={t('shell.sidebar')} title={t('shell.sidebar')} aria-expanded={!navHidden} aria-controls="server-sidebar"
+            onClick={() => { setNavHidden(!navHidden); localStorage.setItem('sc.navHidden', navHidden ? '0' : '1'); }}><PanelLeft size={17} /></button>
           <span className="title">{view.kind === 'overview' ? t('nav.overview') : view.kind === 'parallel' ? t('nav.parallel') : view.kind === 'workcenter' ? t('nav.workcenter', '任务') : current?.name}</span>
           {demo && (
-            <button className="btn" style={{ color: 'var(--warn)' }} onClick={() => setManagerOpen(true)}>
+            <button className="btn demo-switch" onClick={() => setManagerOpen(true)}>
               {t('topbar.demoBanner')}
             </button>
           )}
@@ -333,11 +351,11 @@ export default function App() {
         </header>
 
         <ConfigWatchBanner />
-        <div className="content">
+        <div className={'content' + (view.kind === 'server' ? ' server-content tab-' + view.tab : '')}>
           {view.kind === 'parallel' ? (
-            <ParallelCommand />
+            <Suspense fallback={loadingPane}><ParallelCommand /></Suspense>
           ) : view.kind === 'workcenter' ? (
-            <WorkCenter
+            <Suspense fallback={loadingPane}><WorkCenter
               servers={servers}
               initialServerId={workbenchContext.serverId}
               initialProcessId={workbenchContext.pid}
@@ -347,7 +365,7 @@ export default function App() {
               }}
               onFiles={(serverId, directory) => { openServer(serverId, 'files'); if (directory && !document.querySelector('[data-unsaved="true"]')) queueFilesPath(serverId, directory); }}
               onForward={async (serverId, template) => { const result = await api?.workbenchRequest({ ...template, operation: 'serviceOpen', serverId }); if (!result?.ok) throw new Error(result?.error || 'Service connection failed'); }}
-            />
+            /></Suspense>
           ) : view.kind === 'overview' ? (
             configs.length === 0 && !demo ? (
               <div className="empty">
@@ -374,7 +392,9 @@ export default function App() {
           ) : (
             <div className="empty">{t('overview.serverNotFound', '未找到该服务器')}</div>
           )}
-          <FileWorkspace serverIds={serverIds} activeServerId={view.kind === 'server' && view.tab === 'files' ? view.id : null} />
+          {(filesActive || filesVisited) && <Suspense fallback={filesActive ? loadingPane : null}>
+            <FileWorkspace serverIds={serverIds} activeServerId={filesActive ? view.id : null} />
+          </Suspense>}
           <TerminalWorkspace serverIds={serverIds} activeServerId={view.kind === 'server' && view.tab === 'term' ? view.id : null} />
         </div>
       </main>
@@ -439,21 +459,20 @@ export default function App() {
               {t('ki.hint', '服务器要求交互式认证（如二次验证码）。')}
             </div>
             {kiAsk.prompts.map((p, i) => (
-              <div className="field" key={i}>
-                <label>{p}</label>
+              <div className="field" key={kiAsk.reqId + i}>
+                <label htmlFor={'ki-' + i}>{p}</label>
                 <input
+                  id={'ki-' + i}
+                  autoComplete="off"
                   className="mini"
                   style={{ width: '100%' }}
                   autoFocus={i === 0}
                   type={/password|密码|口令|pin/i.test(p) ? 'password' : 'text'}
                   value={kiAsk.values[i]}
                   onChange={(e) =>
-                    setKiAsk((prev) => {
-                      if (!prev) return prev;
-                      const values = [...prev.values];
-                      values[i] = e.target.value;
-                      return { ...prev, values };
-                    })
+                    setChallenges((items) => items.map((item) => item.reqId !== kiAsk.reqId ? item : {
+                      ...item, values: item.values.map((value, index) => index === i ? e.target.value : value),
+                    }))
                   }
                   onKeyDown={(e) => e.key === 'Enter' && submitKi()}
                 />
@@ -462,14 +481,11 @@ export default function App() {
             <div className="foot">
               <button
                 className="btn"
-                onClick={() => {
-                  void api?.submitInteractive(kiAsk.reqId, kiAsk.prompts.map(() => ''));
-                  setKiAsk(null);
-                }}
+                onClick={() => submitKi(true)}
               >
-                {t('ki.cancelFallback', '取消（回退密码）')}
+                {t('ki.cancelFallback')}
               </button>
-              <button className="btn primary" onClick={submitKi}>
+              <button className="btn primary" onClick={() => submitKi()}>
                 {t('ki.submit', '提交')}
               </button>
             </div>

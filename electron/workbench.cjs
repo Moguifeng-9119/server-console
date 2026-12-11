@@ -3,6 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const { Worker } = require('node:worker_threads');
+const { redact } = require('./redaction.cjs');
 
 function runLogWorker(lines, patterns, mode, trackLoss, context = null, onTraining = null) {
   return new Promise((resolve, reject) => {
@@ -88,7 +89,8 @@ function normalizeSchedule(input, previous) {
   if (start === end) throw new Error('Schedule window start and end must differ');
   const rawDays = input.days == null ? [] : [...new Set((Array.isArray(input.days) ? input.days : [input.days]).map(Number))];
   const days = rawDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort((a, b) => a - b);
-  if (!days.length) days.push(0, 1, 2, 3, 4, 5, 6); // 未指定/空数组归一为每天；全非法输入同样回退每天
+  if (days.length !== rawDays.length) throw new Error('Schedule weekdays must be between 0 and 6');
+  if (!days.length) days.push(0, 1, 2, 3, 4, 5, 6);
   const schedule = { start, end, days, enabled: input.enabled !== false };
   if (previous && previous.start === start && previous.end === end && JSON.stringify(previous.days) === JSON.stringify(days)) {
     schedule.lastOccurrence = previous.lastOccurrence;
@@ -123,7 +125,7 @@ class WorkbenchManager {
     this.file = path.join(directory, 'workbench.json'); this.getConnection = getConnection; this.getServers = getServers; this.notify = notify; this.onEvent = onEvent; this.historyQuery = historyQuery; this.usageQuery = usageQuery;
     this.data = { version: 1, tasks: [], watches: [], rules: [], events: [], templates: [], logs: [], env: [] }; this.previous = new Map(); this.snapshots = new Map(); this.progress = new Map(); this.running = new Set(); this.closed = false; this.taskPollAt = new Map();
     this.clockCache = new Map(); // serverId -> { at, date, minutes }（服务器本地时钟，10s 缓存）
-    this.logInFlight = new Map();
+    this.logInFlight = new Map(); this.statusInFlight = new Map(); this.stopping = new Set();
     this.researchRequest = researchRequest;
     this.onResource = onResource; this.resourceNow = now; this.resourceConcurrency = Math.max(1, Math.min(16, Math.floor(Number(resourceConcurrency) || 4)));
     this.resourceIdentities = new Map(); this.resourceInFlight = new Map(); this.resourceFailures = new Map(); this.resourceQueue = []; this.resourceActive = 0; this.resourceBusyHosts = new Set();
@@ -133,6 +135,11 @@ class WorkbenchManager {
   close() { this.closed = true; for (const job of this.resourceQueue.splice(0)) { job.reject(new Error('Workbench is closed')); this.resourceInFlight.delete(job.serverId); } this.persist(); }
   server(id) { if (!this.getServers().some((s) => s.id === id)) throw new Error('Server no longer exists'); return this.getConnection(id); }
   async exec(serverId, command, timeout = 15000) { if (this.closed) throw new Error('Workbench is closed'); const connection = await this.server(serverId); const result = await connection.exec(command, timeout); if (result.code !== 0 || result.signal) throw new Error(text(result.stderr || 'Remote command failed: ' + (result.signal || result.code), 2000)); if (Buffer.byteLength(result.stdout || '') > 8 * 1024 * 1024) throw new Error('Remote result exceeds 8 MiB'); return result.stdout || ''; }
+  forgetServer(serverId) {
+    for (const cache of [this.snapshots, this.clockCache, this.taskPollAt, this.resourceIdentities, this.resourceInFlight, this.resourceFailures, this.previous]) cache.delete(serverId);
+    for (const item of this.data.watches) if (item.serverId === serverId) this.progress.delete('watch:' + item.id);
+    for (const rule of this.data.rules) this.progress.delete('rule:' + rule.id + ':' + serverId);
+  }
   resourceIdentity(serverId) {
     const cfg = this.getServers().find((item) => item.id === serverId);
     if (!cfg) throw new Error('Server no longer exists');
@@ -165,17 +172,17 @@ class WorkbenchManager {
       const [job] = this.resourceQueue.splice(next, 1); this.resourceActive++; this.resourceBusyHosts.add(job.serverId);
       void (async () => {
         try {
-          if (this.resourceIdentity(job.serverId) !== job.identity) throw new Error('Resource source changed');
+          if (this.resourceInFlight.get(job.serverId) !== job || this.resourceIdentity(job.serverId) !== job.identity) throw new Error('Resource source changed');
           const output = await this.exec(job.serverId, SYSTEM_COMMAND, 15000);
           if (this.closed) throw new Error('Workbench is closed');
-          if (this.resourceIdentity(job.serverId) !== job.identity || this.resourceIdentities.get(job.serverId) !== job.identity) throw new Error('Resource source changed');
+          if (this.resourceInFlight.get(job.serverId) !== job || this.resourceIdentity(job.serverId) !== job.identity || this.resourceIdentities.get(job.serverId) !== job.identity) throw new Error('Resource source changed');
           if (!output.includes('__SC_OS__\n') || !output.includes('__SC_DF__\n') || !output.includes('__SC_NET__\n')) throw new Error('Unsupported resource response');
           const value = parseSystem(output, this.previous.get(job.serverId), this.resourceNow());
           if (!value.platform) throw new Error('Resource platform is unavailable');
           this.previous.set(job.serverId, value); this.resourceFailures.delete(job.serverId);
           await this.onResource(job.serverId, value); job.resolve(value);
         } catch (error) {
-          if (!this.closed && this.resourceIdentities.get(job.serverId) === job.identity) this.resourceFailures.set(job.serverId, { at: this.resourceNow(), error });
+          if (!this.closed && this.resourceInFlight.get(job.serverId) === job && this.resourceIdentities.get(job.serverId) === job.identity) this.resourceFailures.set(job.serverId, { at: this.resourceNow(), error });
           job.reject(error);
         } finally {
           if (this.resourceInFlight.get(job.serverId) === job) this.resourceInFlight.delete(job.serverId);
@@ -184,7 +191,7 @@ class WorkbenchManager {
       })();
     }
   }
-  event(type, serverId, title, body, extra = {}) { const item = { id: crypto.randomUUID(), type, serverId, title, body, at: Date.now(), ...extra }; this.data.events.unshift(item); this.data.events = this.data.events.slice(0, 1000); this.persist(); this.onEvent(item); Promise.resolve(this.notify(title, body)).catch((error) => this.onEvent({ type: 'notification-error', error: String(error), at: Date.now() })); return item; }
+  event(type, serverId, title, body, extra = {}) { const item = { id: crypto.randomUUID(), type, serverId, title: redact(title), body: redact(body), at: Date.now(), ...extra }; this.data.events.unshift(item); this.data.events = this.data.events.slice(0, 1000); this.persist(); this.onEvent(item); Promise.resolve().then(() => this.notify(item.title, item.body)).catch((error) => this.onEvent({ type: 'notification-error', error: String(error), at: Date.now() })); return item; }
   async diagnoseRuns(serverId, sample) {
     if (!this.researchRequest || this.closed) return;
     for (const task of this.data.tasks.filter((item) => item.serverId === serverId && item.status === 'running' && item.remoteId && !item.runDeleted)) {
@@ -200,8 +207,9 @@ class WorkbenchManager {
   quiet(rule, at) { if (!rule.quietStart || !rule.quietEnd || rule.quietStart === rule.quietEnd) return false; const d = new Date(at); const now = d.getHours() * 60 + d.getMinutes(); const minutes = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; }; const start = minutes(rule.quietStart), end = minutes(rule.quietEnd); return start < end ? now >= start && now < end : now >= start || now < end; }
   consumeSnapshot(snapshot) {
     if (this.closed || !snapshot?.id) return;
-    const at = Number(snapshot.collectedAt) || Date.now(); const prior = this.snapshots.get(snapshot.id); this.snapshots.set(snapshot.id, snapshot);
-    if (prior && snapshot.status === prior.status && at < (Number(prior.collectedAt) || 0)) return;
+    const at = Number(snapshot.collectedAt) || Date.now(); const prior = this.snapshots.get(snapshot.id);
+    if (prior && at < (Number(prior.collectedAt) || 0)) return;
+    this.snapshots.set(snapshot.id, snapshot);
     const gpuMaxAge = Math.max(5000, (snapshot.monitoring?.effectiveIntervalMs || 2000) * 4);
     const laneAt = (lane) => snapshot.monitoring?.laneHealth?.[lane]?.healthy === false ? null : snapshot.laneTimestamps?.[lane] ?? (!snapshot.lastLane || snapshot.lastLane === lane ? at : null);
     const freshAt = (observedAt, maxAge = gpuMaxAge) => Number.isFinite(observedAt) && observedAt <= at + 1000 && at - observedAt <= maxAge;
@@ -234,15 +242,19 @@ class WorkbenchManager {
       const state = this.progress.get(key) || { active: false, notified: 0, devices: new Map() };
       const gs = snapshot.gpus || [], lane = rule.metric === 'cpuUsage' ? 'system' : 'gpu';
       let observations = rule.metric === 'offline' ? [{ id: 'status', value: snapshot.status === 'online' ? 0 : 1, at }] : rule.metric === 'cpuUsage' ? [{ id: 'cpu', value: snapshot.cpuUsage, at: laneAt('system') }] : rule.metric === 'occupiedIdle'
-        // 占用但空闲：util 低于 threshold 且显存占用高于 recovery（%），value = mem% 仅当 util 达标；附占用用户
-        ? gs.map((g) => { const utilOk = available(g, 'util') && g.util < rule.threshold; const memPct = available(g, 'memUsed') && available(g, 'memTotal') && g.memTotal > 0 ? g.memUsed / g.memTotal * 100 : null; return { id: g.uuid || String(g.index), at: gpuAt(g), value: utilOk && memPct != null && memPct > rule.recovery ? memPct : null, users: [...new Set((g.procs || []).map((p) => p.user).filter(Boolean))].slice(0, 4) }; })
+        ? gs.map((g) => {
+          const known = available(g, 'util') && available(g, 'memUsed') && available(g, 'memTotal') && g.memTotal > 0;
+          const value = known ? Number(g.util < rule.threshold && g.memUsed / g.memTotal * 100 > rule.recovery) : null;
+          const owners = freshAt(laneAt('processes'), 15000) ? g.procs || [] : [];
+          return { id: g.uuid || String(g.index), at: gpuAt(g), value, users: [...new Set(owners.map((p) => p.user).filter(Boolean))].slice(0, 4) };
+        })
         : gs.map((g) => ({ id: g.uuid || String(g.index), at: gpuAt(g), value: rule.metric === 'temperature' ? available(g, 'temp') ? g.temp : null : rule.metric === 'gpuUtil' ? available(g, 'util') ? g.util : null : available(g, 'memUsed') && available(g, 'memTotal') && g.memTotal > 0 ? g.memUsed / g.memTotal * 100 : null }));
       const expectedCount = observations.length;
       if (rule.metric !== 'offline' && (snapshot.status !== 'online' || !freshAt(laneAt(lane)))) observations = [];
       observations = observations.filter((o) => typeof o.value === 'number' && Number.isFinite(o.value) && freshAt(o.at));
       const live = new Set(observations.map((o) => o.id));
       for (const id of state.devices.keys()) if (!live.has(id)) state.devices.delete(id);
-      const hit = (value) => rule.direction === 'below' ? value <= rule.threshold : value >= rule.threshold;
+      const hit = (value) => rule.metric === 'occupiedIdle' ? value === 1 : rule.direction === 'below' ? value <= rule.threshold : value >= rule.threshold;
       for (const observation of observations) {
         const previous = state.devices.get(observation.id);
         if (previous && observation.at <= previous.lastAt) continue;
@@ -250,57 +262,147 @@ class WorkbenchManager {
         state.devices.set(observation.id, { since, lastAt: observation.at });
       }
       const values = observations.map((o) => o.value);
-      const recovered = values.length > 0 && values.length === expectedCount && values.every((v) => rule.direction === 'below' ? v >= rule.recovery : v <= rule.recovery);
+      const recovered = values.length > 0 && values.length === expectedCount && values.every((v) => rule.metric === 'occupiedIdle' ? v === 0 : rule.direction === 'below' ? v >= rule.recovery : v <= rule.recovery);
       if (state.active && recovered) { state.active = false; this.event('rule-recovered', snapshot.id, rule.name + ' · recovered', 'The recovery threshold was reached.', { ruleId: rule.id }); }
       const sustained = observations.some((o) => { const d = state.devices.get(o.id); return hit(o.value) && d?.since != null && o.at - d.since >= rule.durationSeconds * 1000; });
-      if (!state.active && sustained && at - state.notified >= rule.cooldownSeconds * 1000 && !this.quiet(rule, at)) { state.active = true; state.notified = at;
-        const idle = rule.metric === 'occupiedIdle' ? observations.map((o) => ({ card: gs.find((g) => (g.uuid || String(g.index)) === o.id)?.index, users: o.users })) : null;
+      if (!state.active && sustained && (!state.notified || at - state.notified >= rule.cooldownSeconds * 1000) && !this.quiet(rule, at)) { state.active = true; state.notified = at;
+        const idle = rule.metric === 'occupiedIdle' ? observations.filter((o) => hit(o.value)).map((o) => ({ card: gs.find((g) => (g.uuid || String(g.index)) === o.id)?.index, users: o.users })) : null;
         this.event('rule-triggered', snapshot.id, rule.name, rule.metric === 'occupiedIdle' && idle ? `Occupied but idle: ${idle.filter((x) => x.card != null).map((x) => 'GPU ' + x.card + (x.users?.length ? ' (' + x.users.join(',') + ')' : '')).join(', ')}` : `${rule.metric}: ${values.join(', ')}`, { ruleId: rule.id }); }
       this.progress.set(key, state);
     }
   }
-  upsert(kind, item) { const id = item.id ? idOf(item.id) : crypto.randomUUID(); const index = this.data[kind].findIndex((o) => o.id === id); if (index < 0 && this.data[kind].length >= 500) throw new Error('Workspace item limit reached'); const value = { ...item, id }; if (index < 0) this.data[kind].push(value); else this.data[kind][index] = value; this.persist(); return clone(value); }
+  commitLists(patch) {
+    const previous = this.data;
+    this.data = { ...previous, ...patch };
+    try { this.persist(); } catch (error) { this.data = previous; throw error; }
+  }
+  resetProgress(kind, id) {
+    if (kind === 'watches') this.progress.delete('watch:' + id);
+    if (kind === 'rules') for (const key of this.progress.keys()) if (key.startsWith('rule:' + id + ':')) this.progress.delete(key);
+  }
+  upsert(kind, item) {
+    const id = item.id ? idOf(item.id) : crypto.randomUUID();
+    const items = this.data[kind].slice();
+    if (kind === 'logs' && items.length >= 500 && !item.id) {
+      const oldest = items.findIndex((log) => log.automatic && log.completedAt && !log.enabled);
+      if (oldest >= 0) items.splice(oldest, 1);
+    }
+    const index = items.findIndex((o) => o.id === id);
+    if (index < 0 && items.length >= 500) throw new Error('Workspace item limit reached');
+    const value = { ...item, id };
+    items[index < 0 ? items.length : index] = value;
+    this.commitLists({ [kind]: items });
+    this.resetProgress(kind, id);
+    return clone(value);
+  }
+  async saveLog(r, sid, automatic = false) {
+    this.server(sid);
+    const path = text(r.path, 4096).trim();
+    if (!path.startsWith('/') || /[\0\r\n]/.test(path)) throw new Error('An absolute log path is required');
+    const patterns = [...new Set((Array.isArray(r.patterns) ? r.patterns : String(r.patterns || '').split(/\r?\n/)).map((p) => String(p).trim()).filter(Boolean))].slice(0, 8);
+    if (patterns.some((p) => p.length > 1024)) throw new Error('Log pattern exceeds 1024 characters');
+    const patternMode = r.patternMode === 'regex' ? 'regex' : 'literal';
+    if (patternMode === 'regex') for (const p of patterns) { try { new RegExp(p); } catch { throw new Error('Invalid pattern: ' + p); } }
+    const existing = this.data.logs.find((l) => l.id === r.id);
+    const runId = r.runId ? idOf(r.runId) : existing?.runId;
+    if (existing && (existing.serverId !== sid || existing.runId !== runId)) throw new Error('Log binding cannot be changed');
+    if (existing?.automatic && path !== existing.path) throw new Error('An automatic log follows the task output');
+    if (runId && this.researchRequest) {
+      const run = await this.researchRequest('runGet', { id: runId });
+      if (run.serverId !== sid) throw new Error('Run belongs to a different server');
+      if (this.closed || this.data.logs.find((l) => l.id === r.id) !== existing) throw new Error('Log changed during save');
+    }
+    const same = existing?.path === path ? existing : undefined;
+    const unchanged = same && JSON.stringify(same.patterns) === JSON.stringify(patterns) && (same.patternMode || 'regex') === patternMode;
+    return this.upsert('logs', {
+      id: r.id, serverId: sid, runId, name: text(r.name || 'log', 120), path, patterns, patternMode,
+      automatic: automatic || !!same?.automatic, disabledPatterns: unchanged ? same.disabledPatterns || [] : [],
+      pendingPreview: unchanged ? same.pendingPreview : undefined, lastError: unchanged ? same.lastError : undefined,
+      lastErrorAt: unchanged ? same.lastErrorAt : undefined, trackLoss: r.trackLoss === true, enabled: r.enabled !== false,
+      lastLines: same?.lastLines || [], lastHits: same?.lastHits || [], lossPoints: same?.lossPoints || [],
+      progressPoints: same?.progressPoints || [], cursor: same?.cursor,
+    });
+  }
   async request(request) {
     const r = request || {}; const op = r.operation; const sid = String(r.serverId || '');
+    if (this.closed) throw new Error('Workbench is closed');
+    if (sid && ['logDelete', 'logSave', 'logPoll'].includes(op) && r.id && this.data.logs.some((log) => log.id === r.id && log.serverId !== sid)) throw new Error('Log belongs to another server');
     if (sid && ['taskStart', 'taskStatus', 'taskStop', 'taskLog', 'taskDelete'].includes(op) && this.task(idOf(r.id)).serverId !== sid) throw new Error('Task belongs to another server');
-    if (op === 'eventList') return clone(this.data.events.filter((e) => !sid || e.serverId === sid));
+    if (op === 'eventList') return clone(this.data.events.filter((e) => !sid || e.serverId === sid).map((e) => ({ ...e, title: redact(e.title), body: redact(e.body) })));
     if (op === 'system') return this.observeResources(sid, { maxAgeMs: 2000 });
     if (op === 'process') return this.processDetails(sid, pidOf(r.pid));
     if (op === 'gpuDiagnostics') return this.gpuDiagnostics(sid);
     if (op === 'tmux' || op === 'tmux.list') { const result = await this.exec(sid, "if ! command -v tmux >/dev/null 2>&1; then printf '__UNSUPPORTED__'; elif tmux list-sessions -F '#{session_name}\\t#{session_windows}\\t#{session_attached}' 2>/dev/null; then :; else printf '__EMPTY__'; fi"); return { available: !result.includes('__UNSUPPORTED__'), sessions: result.split(/\r?\n/).filter((l) => l && !l.startsWith('__')).map((line) => { const [name, windows, attached] = line.split('\t'); return { name, windows: +windows, attached: +attached }; }) }; }
     if (op === 'tmux.attach') { const sessions = await this.request({ operation: 'tmux.list', serverId: sid }); if (!sessions.sessions.some((s) => s.name === r.name)) throw new Error('Session no longer exists'); return { command: 'tmux attach-session -t ' + quote(String(r.name)) }; }
     if (op === 'taskList') return clone(this.data.tasks.filter((t) => !sid || t.serverId === sid));
-    if (op === 'taskSave') { this.server(sid); const existing = this.data.tasks.find((t) => t.id === r.id); if (existing && existing.serverId !== sid) throw new Error('Task server cannot be changed'); if (existing?.remoteId) throw new Error('Started tasks are immutable; create a new task'); const command = text(r.command, 65536).trim(); if (!command) throw new Error('Enter a command'); const cwd = text(r.cwd || '~'); if (cwd !== '~' && !cwd.startsWith('/')) throw new Error('Working directory must be absolute or ~'); const gpu = text(r.gpu, 2048); if (gpu && !/^[a-zA-Z0-9,._/-]+$/.test(gpu)) throw new Error('Invalid GPU selection'); const schedule = normalizeSchedule(r.schedule, existing?.schedule); const training = require('./generated/schema.js').runInputSchema.parse({ serverId: sid, name: r.name || 'Training', command, cwd, gpu, parameters: r.parameters, totalSteps: r.totalSteps, workspaceId: r.workspaceId }); return this.upsert('tasks', { id: r.id, serverId: sid, name: text(r.name || command.slice(0, 60), 120), command, cwd, gpu, schedule, workspaceId: training.workspaceId, parameters: training.parameters, totalSteps: training.totalSteps, logPath: text(r.logPath), terminal: r.terminal && typeof r.terminal === 'object' ? { name: text(r.terminal.name, 120) } : {}, status: 'saved', createdAt: existing?.createdAt || Date.now() }); }
+    if (op === 'taskSave') { this.server(sid); const existing = this.data.tasks.find((t) => t.id === r.id); if (existing && existing.serverId !== sid) throw new Error('Task server cannot be changed'); if (existing && (existing.remoteId || this.running.has(existing.id))) throw new Error('Started tasks are immutable; create a new task'); const command = text(r.command, 65536).trim(); if (!command) throw new Error('Enter a command'); const cwd = text(r.cwd || '~'); if (cwd !== '~' && !cwd.startsWith('/')) throw new Error('Working directory must be absolute or ~'); const gpu = text(r.gpu, 2048); if (gpu && !/^[a-zA-Z0-9,._/-]+$/.test(gpu)) throw new Error('Invalid GPU selection'); const schedule = normalizeSchedule(r.schedule, existing?.schedule); const training = require('./generated/schema.js').runInputSchema.parse({ serverId: sid, name: r.name || 'Training', command, cwd, gpu, parameters: r.parameters, totalSteps: r.totalSteps, workspaceId: r.workspaceId }); return this.upsert('tasks', { id: r.id, serverId: sid, name: text(r.name || 'Training', 120), command, cwd, gpu, schedule, workspaceId: training.workspaceId, parameters: training.parameters, totalSteps: training.totalSteps, logPath: text(r.logPath), terminal: r.terminal && typeof r.terminal === 'object' ? { name: text(r.terminal.name, 120) } : {}, status: 'saved', createdAt: existing?.createdAt || Date.now() }); }
     if (op === 'taskStart') return this.startTask(idOf(r.id));
     if (op === 'taskStop') return this.killTask(idOf(r.id), 'Stopped manually');
     if (op === 'taskStatus') return this.taskStatus(idOf(r.id));
     if (op === 'taskLog') { const task = this.task(idOf(r.id)); if (!task.remoteId) return { text: '', truncated: false }; return { text: await this.exec(task.serverId, 'tail -c 262144 -- ' + taskPath(task.remoteId) + '/output.log'), truncated: true }; }
-    if (op === 'taskDelete') { const task = this.task(idOf(r.id)); if (['starting', 'running', 'unknown'].includes(task.status)) throw new Error('A live task must remain tracked'); this.data.tasks = this.data.tasks.filter((t) => t.id !== task.id); this.persist(); return true; }
+    if (op === 'taskDelete') { const task = this.task(idOf(r.id)); if (this.running.has(task.id) || this.stopping.has(task.id) || ['starting', 'running', 'unknown'].includes(task.status)) throw new Error('A live task must remain tracked'); this.commitLists({ tasks: this.data.tasks.filter((t) => t.id !== task.id) }); return true; }
     if (op === 'watchList' || op === 'ruleList' || op === 'templateList') return clone(this.data[op === 'watchList' ? 'watches' : op === 'ruleList' ? 'rules' : 'templates'].filter((t) => !sid || !t.serverId || t.serverId === sid));
     if (op === 'watchSave') { this.server(sid); return this.upsert('watches', { id: r.id, serverId: sid, model: text(r.model, 120), minFreeGiB: Math.max(0, finite(r.minFreeGiB)), durationSeconds: Math.max(0, Math.min(86400, finite(r.durationSeconds, 30))), enabled: r.enabled !== false }); }
     if (op === 'ruleSave') { if (sid) this.server(sid); if (!['gpuUtil', 'temperature', 'memoryPercent', 'cpuUsage', 'offline', 'occupiedIdle'].includes(r.metric)) throw new Error('Invalid alert metric'); if (![r.threshold, r.recovery].every((v) => Number.isFinite(Number(v)))) throw new Error('Invalid alert threshold'); const direction = r.direction === 'below' ? 'below' : 'above'; // occupiedIdle 语义反转：threshold=util 上限、recovery=mem 下限，天然 recovery ≥ threshold
 if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'above' ? +r.recovery > +r.threshold : +r.recovery < +r.threshold) throw new Error('Recovery must provide hysteresis'); for (const key of ['quietStart', 'quietEnd']) if (r[key] && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(r[key])) throw new Error('Invalid quiet hours'); return this.upsert('rules', { id: r.id, serverId: sid, name: text(r.name || r.metric, 120), metric: r.metric, direction, threshold: +r.threshold, recovery: +r.recovery, durationSeconds: Math.max(0, finite(r.durationSeconds, 30)), cooldownSeconds: Math.max(0, finite(r.cooldownSeconds, 300)), quietStart: r.quietStart || '', quietEnd: r.quietEnd || '', enabled: r.enabled !== false }); }
     if (op === 'templateSave') { const command = text(r.command, 65536); if (!command.trim()) throw new Error('Enter a command template'); return this.upsert('templates', { id: r.id, name: text(r.name || 'Command', 120), command }); }
     if (op === 'templateRender') { const template = this.data.templates.find((t) => t.id === r.id); if (!template) throw new Error('Template not found'); return { command: template.command.replace(/\{\{([a-zA-Z_]\w*)\}\}/g, (_whole, key) => { if (!Object.hasOwn(r.parameters || {}, key)) throw new Error('Missing parameter: ' + key); return quote(text(r.parameters[key], 4096)); }) }; }
-    if (['watchDelete', 'ruleDelete', 'templateDelete'].includes(op)) { const kind = op === 'watchDelete' ? 'watches' : op === 'ruleDelete' ? 'rules' : 'templates'; const id = idOf(r.id); this.data[kind] = this.data[kind].filter((t) => t.id !== id); for (const key of this.progress.keys()) if (key.includes(':' + id)) this.progress.delete(key); this.persist(); return true; }
+    if (['watchDelete', 'ruleDelete', 'templateDelete'].includes(op)) { const kind = op === 'watchDelete' ? 'watches' : op === 'ruleDelete' ? 'rules' : 'templates'; const id = idOf(r.id); this.commitLists({ [kind]: this.data[kind].filter((t) => t.id !== id) }); this.resetProgress(kind, id); return true; }
     if (op === 'containers') return this.containers(sid, r.engine);
     if (op === 'containerLogs' || op === 'containerShell') { const engine = r.engine === 'podman' ? 'podman' : 'docker'; const id = String(r.containerId || ''); if (!/^[a-f0-9]{12,64}$/.test(id)) throw new Error('Invalid container ID'); if (op === 'containerShell') return { command: engine + ' exec -it ' + quote(id) + ' /bin/sh' }; return { text: await this.exec(sid, engine + ' logs --tail 300 --timestamps ' + quote(id) + ' 2>&1') }; }
     if (op === 'serviceTemplate') { const name = r.name === 'tensorboard' ? 'tensorboard' : r.name === 'web' ? 'web' : 'jupyter'; const remotePort = portOf(r.remotePort || (name === 'tensorboard' ? 6006 : 8888)); const localPort = portOf(r.localPort || remotePort); const command = name === 'jupyter' ? `jupyter lab --no-browser --ip=127.0.0.1 --port=${remotePort}` : name === 'tensorboard' ? `tensorboard --logdir=${quote(text(r.logDir || './runs'))} --host=127.0.0.1 --port=${remotePort}` : ''; return { name, serverId: sid, remoteHost: '127.0.0.1', remotePort, localPort, url: `http://127.0.0.1:${localPort}`, command }; }
     if (op === 'report') return this.report(sid, r.rangeMs);
     if (op === 'envCollect') return this.envCollect(sid);
-    if (op === 'envList') return clone(this.data.env || []);
+    if (op === 'envList') return clone(this.data.env.filter((row) => !sid || row.serverId === sid));
     if (op === 'usageReport') return this.usageReport(Math.max(1, Math.min(365, finite(r.rangeDays, 30))));
-    if (op === 'logList') return clone(this.data.logs || []);
-    if (op === 'logSave') { this.server(sid); const patterns = [...new Set((Array.isArray(r.patterns) ? r.patterns : String(r.patterns || '').split(/\r?\n/)).map((p) => String(p).trim()).filter(Boolean))].slice(0, 8); const patternMode = r.patternMode === 'literal' ? 'literal' : 'regex'; if (patternMode === 'regex') for (const p of patterns) { try { new RegExp(p); } catch { throw new Error('Invalid pattern: ' + p); } } const existing = (this.data.logs || []).find((l) => l.id === r.id); const runId = r.runId ? idOf(r.runId) : existing?.runId; if (runId && this.researchRequest) { const run = await this.researchRequest('runGet', { id: runId }); if (run.serverId !== sid) throw new Error('Run belongs to a different server'); } return this.upsert('logs', { id: r.id, serverId: sid, runId, name: text(r.name || 'log', 120), path: text(r.path, 4096).trim(), patterns, patternMode, disabledPatterns: existing && JSON.stringify(existing.patterns) === JSON.stringify(patterns) && (existing.patternMode || 'regex') === patternMode ? existing.disabledPatterns || [] : [], pendingPreview: existing?.pendingPreview, lastError: existing?.lastError, lastErrorAt: existing?.lastErrorAt, trackLoss: r.trackLoss === true, enabled: r.enabled !== false, lastLines: existing?.lastLines || [], lastHits: existing?.lastHits || [], lossPoints: existing?.lossPoints || [], progressPoints: existing?.progressPoints || [], cursor: existing?.serverId === sid && existing?.path === text(r.path, 4096).trim() ? existing.cursor : undefined }); }
-    if (op === 'logDelete') { const id = idOf(r.id); this.data.logs = (this.data.logs || []).filter((l) => l.id !== id); for (const task of this.data.tasks) if (task.logWatcherId === id) { task.logMonitoringDisabled = true; delete task.logError; } this.persist(); return true; }
+    if (op === 'logList') return clone(this.data.logs.filter((log) => !sid || log.serverId === sid));
+    if (op === 'logSave') return this.saveLog(r, sid);
+    if (op === 'logDelete') {
+      const id = idOf(r.id);
+      const owners = this.data.tasks.filter((task) => task.logWatcherId === id);
+      const saved = owners.map((task) => [task.logMonitoringDisabled, task.logError]);
+      for (const task of owners) { task.logMonitoringDisabled = true; delete task.logError; }
+      try { this.commitLists({ logs: this.data.logs.filter((l) => l.id !== id) }); }
+      catch (error) { owners.forEach((task, i) => { [task.logMonitoringDisabled, task.logError] = saved[i]; }); throw error; }
+      return true;
+    }
     if (op === 'logPoll') return this.pollLog(idOf(r.id));
     throw new Error('Unsupported workbench operation');
   }
   task(id) { const task = this.data.tasks.find((t) => t.id === id); if (!task) throw new Error('Task not found'); this.server(task.serverId); return task; }
-  async startTask(id) {
-    const task = this.task(id);
-    if (this.running.has(id) || task.remoteId) throw new Error('Task already started; create a new card to rerun');
-    this.running.add(id); task.remoteId = crypto.randomUUID(); task.status = 'starting'; task.startedAt = Date.now(); this.persist();
+  async startTask(id, scheduled = null) {
+    const prior = this.task(id);
+    if (this.closed || this.stopping.has(id) || this.running.has(id) || this.statusInFlight.has(id)) throw new Error('Task operation in progress');
+    if (prior.remoteId && (!scheduled || ['starting', 'running', 'unknown'].includes(prior.status))) throw new Error('Task already started; create a new card to rerun');
+    this.running.add(id);
+    try {
+      const startedAt = scheduled?.now ?? Date.now();
+      const schedule = prior.schedule && { ...prior.schedule };
+      if (schedule?.enabled) {
+        const clock = scheduled?.clock || await this.serverClock(prior.serverId, startedAt);
+        const window = windowState(schedule, clock.date, clock.minutes);
+        if (scheduled && (!window.inside || schedule.lastOccurrence === window.occurrenceKey)) throw new Error('Schedule window changed');
+        if (window.inside) { schedule.lastOccurrence = window.occurrenceKey; schedule.lastStartAt = startedAt; }
+      }
+      if (this.closed || this.task(id) !== prior || scheduled && scheduled.task !== prior) throw new Error('Task changed during launch');
+      // Only copy the task definition. Every occurrence gets new run, log and event identities.
+      const fields = ['id', 'name', 'serverId', 'workspaceId', 'command', 'cwd', 'gpu', 'parameters', 'totalSteps', 'logPath', 'terminal', 'createdAt'];
+      const definition = Object.fromEntries(fields.map((key) => [key, prior[key]]));
+      const task = { ...definition, schedule, remoteId: crypto.randomUUID(), status: 'starting', startedAt };
+      this.commitLists({ tasks: this.data.tasks.map((item) => item === prior ? task : item) });
+      try {
+        await this.ensureTaskRun(task, 'starting');
+        if (this.closed || this.task(id) !== task) throw new Error('Task changed before launch');
+      } catch (error) {
+        // No SSH launch has been attempted. Restore the saved card and its previous occurrence.
+        this.data.tasks = this.data.tasks.map((item) => item === task ? prior : item);
+        this.persist();
+        throw error;
+      }
+      return await this.launchTask(task);
+    } finally { this.running.delete(id); }
+  }
+  async launchTask(task) {
     const dir = taskPath(task.remoteId), cwd = task.cwd === '~' ? '"$HOME"' : quote(task.cwd);
     const script = [
       '#!/bin/sh', 'SC_TASK_DIR=' + dir,
@@ -317,7 +419,6 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       quote('sh ' + dir + '/runner.sh >' + dir + '/output.log 2>&1') + " || exit 1; printf 'tmux\\n'; " +
       'else nohup sh ' + dir + '/runner.sh >' + dir + "/output.log 2>&1 </dev/null & printf 'nohup\\n'; fi; printf '__SC_HOME__%s\\n' \"$HOME\"; (cd -- " + cwd + " 2>/dev/null && printf '__SC_CWD__%s\\n' \"$(pwd -P)\") || true";
     try {
-      if (this.researchRequest) await this.researchRequest('runCreate', { id: task.remoteId, taskId: task.id, workspaceId: task.workspaceId || null, serverId: task.serverId, name: task.name, command: task.command, cwd: task.cwd, gpu: task.gpu || '', parameters: task.parameters || {}, totalSteps: task.totalSteps || null, status: 'starting', startedAt: task.startedAt });
       const acknowledgement = (await this.exec(task.serverId, command)).trim(), mode = acknowledgement.split(/\r?\n/)[0];
       if (!['tmux', 'nohup'].includes(mode)) throw new Error('Task launcher did not acknowledge startup');
       task.mode = mode; task.sessionName = mode === 'tmux' ? 'sc-' + task.remoteId : null; task.status = 'starting';
@@ -329,20 +430,34 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       await this.ensureTaskLog(task); await this.syncTaskRun(task);
       this.persist(); return clone(task);
     } catch (error) { task.status = 'unknown'; task.error = String(error); if (this.researchRequest) await this.researchRequest('runUpdate', { id: task.remoteId, status: 'unknown' }).catch(() => {}); this.persist(); throw error; }
-    finally { this.running.delete(id); }
   }
-  async taskStatus(id) {
-    const task = this.task(id); if (!task.remoteId) return clone(task);
+  taskStatus(id) {
+    const task = this.task(id);
+    if (!task.remoteId || this.running.has(id) || this.stopping.has(id)) return Promise.resolve(clone(task));
+    const active = this.statusInFlight.get(id);
+    if (active?.task === task && active.remoteId === task.remoteId) return active.request;
+    const probe = { task, remoteId: task.remoteId };
+    const current = () => !this.closed && this.data.tasks.includes(task) && task.remoteId === probe.remoteId &&
+      this.statusInFlight.get(id) === probe && !this.stopping.has(id);
+    this.statusInFlight.set(id, probe);
+    probe.request = this.observeTask(task, current).finally(() => {
+      if (this.statusInFlight.get(id) === probe) this.statusInFlight.delete(id);
+    });
+    return probe.request;
+  }
+  async observeTask(task, current) {
+    const result = () => clone(this.data.tasks.find((item) => item.id === task.id) || task);
     if (this.researchRequest) {
       try {
         const saved = await this.ensureTaskRun(task);
+        if (!current()) return result();
         if (saved && ['succeeded', 'failed', 'stopped'].includes(saved.status)) {
           if (!['succeeded', 'failed', 'stopped'].includes(task.status) && saved.status !== 'stopped') task.completionPending = true;
           task.status = saved.status; task.exitCode = saved.exitCode; task.finishedAt = saved.finishedAt; delete task.error;
         }
-      } catch (error) { if (error.code === 'RUN_DELETED') this.detachDeletedRun(task.remoteId); else task.runError = String(error.message || error); }
+      } catch (error) { if (!current()) return result(); if (error.code === 'RUN_DELETED') this.detachDeletedRun(task.remoteId); else task.runError = String(error.message || error); }
     }
-    if (task.status === 'stopped' || ['succeeded', 'failed'].includes(task.status) && Number.isInteger(task.exitCode)) { await this.ensureTaskLog(task); await this.syncTaskRun(task); this.commitTaskObservation(task); return clone(task); }
+    if (task.status === 'stopped' || ['succeeded', 'failed'].includes(task.status) && Number.isInteger(task.exitCode)) return this.finishObservation(task, current, result);
     const dir = taskPath(task.remoteId);
     const command = 'if test -f ' + dir + '/exit.code; then cat ' + dir + '/exit.code; ' +
       'elif test -s ' + dir + '/runner.pid && test -s ' + dir + '/runner.start; then pid=$(cat ' + dir + '/runner.pid); expected=$(cat ' + dir + '/runner.start); ' +
@@ -351,20 +466,33 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       'else printf __STARTING__; fi';
     let output;
     try { output = (await this.exec(task.serverId, command)).trim(); }
-    catch (error) { task.status = 'unknown'; task.error = String(error.message || error); await this.syncTaskRun(task); this.persist(); throw error; }
+    catch (error) {
+      if (!current()) return result();
+      task.status = 'unknown'; task.error = String(error.message || error);
+      await this.syncTaskRun(task);
+      if (current()) this.persist();
+      throw error;
+    }
+    if (!current()) return result();
     delete task.error;
     if (/^\d+$/.test(output)) {
       const done = ['succeeded', 'failed'].includes(task.status);
       task.exitCode = +output; task.status = task.exitCode === 0 ? 'succeeded' : 'failed';
       if (!done) { task.finishedAt = Date.now(); task.completionPending = true; }
     } else task.status = output === '__PENDING__' ? 'running' : output === '__STARTING__' && Date.now() - task.startedAt < 30000 ? 'starting' : 'unknown';
-    await this.ensureTaskLog(task); await this.syncTaskRun(task);
-    this.commitTaskObservation(task); return clone(task);
+    return this.finishObservation(task, current, result);
+  }
+  async finishObservation(task, current, result) {
+    await this.ensureTaskLog(task);
+    if (!current()) return result();
+    await this.syncTaskRun(task);
+    if (current()) this.commitTaskObservation(task);
+    return result();
   }
 
-  async ensureTaskRun(task) {
+  async ensureTaskRun(task, status = 'unknown') {
     if (!this.researchRequest || !task.remoteId || task.runDeleted) return;
-    return this.researchRequest('runCreate', { id: task.remoteId, taskId: task.id, workspaceId: task.workspaceId || null, serverId: task.serverId, name: task.name, command: task.command, cwd: task.cwd, gpu: task.gpu || '', parameters: task.parameters || {}, totalSteps: task.totalSteps || null, status: 'unknown', startedAt: task.startedAt });
+    return this.researchRequest('runCreate', { id: task.remoteId, taskId: task.id, workspaceId: task.workspaceId || null, serverId: task.serverId, name: task.name, command: task.command, cwd: task.cwd, gpu: task.gpu || '', parameters: task.parameters || {}, totalSteps: task.totalSteps || null, status, startedAt: task.startedAt });
   }
   async syncTaskRun(task) {
     if (!this.researchRequest || !task.remoteId || task.runDeleted) return;
@@ -374,15 +502,17 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
   async ensureTaskLog(task) {
     if (!this.researchRequest || !task.remoteId || task.runDeleted || task.logMonitoringDisabled) return;
     const key = 'log-binding:' + task.id; if (this.running.has(key)) return;
-    const existing = this.data.logs.find((log) => log.runId === task.remoteId);
+    const existing = this.data.logs.find((log) => log.runId === task.remoteId && (log.automatic || log.id === task.logWatcherId));
     this.running.add(key);
     try {
       if (existing) {
+        if (existing.automatic === undefined && existing.path.endsWith('/.local/state/serverconsole/tasks/' + task.remoteId + '/output.log')) existing.automatic = true;
         task.logWatcherId = existing.id; delete task.logError; return;
       }
       const home = task.remoteHome || await (await this.server(task.serverId)).homePath();
       // A per-run output file gives unambiguous ownership across repeated launches.
-      const log = await this.request({ operation: 'logSave', serverId: task.serverId, runId: task.remoteId, name: task.name, path: home.replace(/\/$/, '') + '/.local/state/serverconsole/tasks/' + task.remoteId + '/output.log', patterns: [], patternMode: 'literal', trackLoss: true });
+      if (this.closed || !this.data.tasks.includes(task) || task.runDeleted || task.logMonitoringDisabled) return;
+      const log = await this.saveLog({ runId: task.remoteId, name: task.name, path: home.replace(/\/$/, '') + '/.local/state/serverconsole/tasks/' + task.remoteId + '/output.log', patterns: [], patternMode: 'literal', trackLoss: true }, task.serverId, true);
       task.logWatcherId = log.id; delete task.logError;
     } catch (error) { task.logError = String(error.message || error); }
     finally { this.running.delete(key); }
@@ -400,7 +530,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
   }
   commitTaskObservation(task) {
     const previousEvents = this.data.events, pending = task.completionPending;
-    const item = pending ? { id: task.completionEventId || crypto.randomUUID(), type: 'task-finished', serverId: task.serverId, title: task.name, body: 'Exit code: ' + task.exitCode, at: task.finishedAt, taskId: task.id } : null;
+    const item = pending ? { id: task.completionEventId || crypto.randomUUID(), type: 'task-finished', serverId: task.serverId, title: redact(task.name), body: 'Exit code: ' + task.exitCode, at: task.finishedAt, taskId: task.id } : null;
     if (item) { task.completionEventId = item.id; task.completionPending = false; this.data.events = [item, ...previousEvents.filter((event) => event.id !== item.id)].slice(0, 1000); }
     delete task.stateError;
     try { this.persist(); }
@@ -413,7 +543,15 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
 
   // Snapshot descendants, validate each process identity, then terminate children before the runner.
   async killTask(id, reason = 'Stopped') {
-    const task = this.task(id);
+    if (this.running.has(id) || this.stopping.has(id) || this.closed) throw new Error('Task operation in progress');
+    this.stopping.add(id);
+    this.statusInFlight.delete(id);
+    try { return await this.stopTask(this.task(id), reason); }
+    finally { this.stopping.delete(id); }
+  }
+  async stopTask(task, reason) {
+    const remoteId = task.remoteId;
+    const current = () => !this.closed && this.data.tasks.includes(task) && task.remoteId === remoteId;
     if (!task.remoteId || !['starting', 'running', 'unknown'].includes(task.status)) throw new Error('Task is not running');
     const dir = taskPath(task.remoteId);
     const command = [
@@ -432,9 +570,11 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       'printf __STOPPED__',
     ].join('; ');
     try { const result = (await this.exec(task.serverId, command, 15000)).trim(); if (result !== '__STOPPED__') throw new Error('Task stop was not acknowledged'); }
-    catch (error) { task.status = 'unknown'; task.error = String(error); this.persist(); throw error; }
+    catch (error) { if (current()) { task.status = 'unknown'; task.error = String(error); await this.syncTaskRun(task); this.persist(); } throw error; }
+    if (!current()) throw new Error('Task changed while stopping');
     delete task.error;
     task.status = 'stopped'; task.finishedAt = Date.now(); await this.syncTaskRun(task); this.persist();
+    if (!current()) return clone(task);
     this.event('task-stopped', task.serverId, task.name + ' · ' + reason, '', { taskId: task.id });
     return clone(task);
   }
@@ -464,7 +604,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       try { clock = await this.serverClock(serverId, now); } catch { continue; }
       for (const task of tasks) {
         const lock = 'sched:' + task.id;
-        if (this.running.has(lock)) continue;
+        if (this.closed || !this.data.tasks.includes(task) || !task.schedule?.enabled || this.running.has(lock) || this.running.has(task.id) || this.stopping.has(task.id)) continue;
         this.running.add(lock);
         try { await this.applySchedule(task, clock, now); } catch { /* 下轮重试 */ }
         finally { this.running.delete(lock); }
@@ -482,21 +622,17 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
     }
     if (schedule.lastOccurrence === occurrenceKey) return; // 本窗口已处理
     if (live) { // 用户在窗口内手动启动了：占用本窗口，避免双跑；到点终止依然生效
-      schedule.lastOccurrence = occurrenceKey; schedule.lastStartAt = now; this.persist();
+      task.schedule = { ...schedule, lastOccurrence: occurrenceKey, lastStartAt: now };
+      try { this.persist(); } catch (error) { task.schedule = schedule; throw error; }
       return;
     }
-    // 新窗口：重置上次运行痕迹后启动
-    task.remoteId = undefined; task.sessionName = undefined; task.exitCode = undefined; task.error = undefined;
-    task.mode = undefined; task.ownedLog = undefined; task.finishedAt = undefined; task.startedAt = undefined; task.status = 'saved';
-    schedule.lastOccurrence = occurrenceKey; schedule.lastStartAt = now;
-    this.persist();
-    try {
-      await this.startTask(task.id);
-      this.event('schedule-start', task.serverId, task.name, 'Window ' + schedule.start + '–' + schedule.end + ' started', { taskId: task.id });
-    } catch (error) {
-      task.status = 'unknown'; task.error = String(error); this.persist();
-      this.event('schedule-error', task.serverId, task.name, 'Scheduled start failed: ' + String(error), { taskId: task.id });
+    if (this.statusInFlight.has(task.id) || this.running.has(task.id) || this.stopping.has(task.id)) return;
+    try { await this.startTask(task.id, { task, clock, now }); }
+    catch (error) {
+      if (!this.closed) this.event('schedule-error', task.serverId, task.name, 'Scheduled start failed: ' + String(error), { taskId: task.id });
+      return;
     }
+    this.event('schedule-start', task.serverId, task.name, 'Window ' + schedule.start + '–' + schedule.end + ' started', { taskId: task.id });
   }
 
   async processDetails(sid, pid) {
@@ -534,15 +670,17 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
   }
 
   pollLog(id) {
-    if (this.logInFlight.has(id)) return this.logInFlight.get(id);
-    const request = this.readLog(id).finally(() => { if (this.logInFlight.get(id) === request) this.logInFlight.delete(id); });
-    this.logInFlight.set(id, request); return request;
+    const source = this.data.logs.find((log) => log.id === id);
+    if (this.logInFlight.has(id) && this.logInFlight.get(id).source === source) return this.logInFlight.get(id).promise;
+    const request = this.readLog(id).finally(() => { if (this.logInFlight.get(id)?.promise === request) this.logInFlight.delete(id); });
+    this.logInFlight.set(id, { promise: request, source }); return request;
   }
 
   async readLog(id) {
     const original = (this.data.logs || []).find((l) => l.id === id);
     if (!original) throw new Error('Log watcher not found');
     const log = clone(original);
+    if (log.automatic && log.completedAt) return log;
     this.server(log.serverId);
     const cursor = log.cursor?.path === log.path ? log.cursor : null;
     const previousOffset = Number.isSafeInteger(cursor?.offset) ? cursor.offset : 0;
@@ -576,14 +714,20 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       const remainderBytes = tail >= 0 && input.length - tail < expectedWidth ? input.subarray(tail).toString('base64') : '';
       const content = (continuous ? cursor.partial || '' : '') + decoded;
       const parts = content.split(/\r?\n/), partial = parts.pop() || '';
+      const run = log.runId && this.researchRequest ? await this.researchRequest('runGet', { id: log.runId }) : null;
+      if (run && run.serverId !== log.serverId) throw new Error('Log belongs to a different server');
+      // Only an owned, completed task has a definitive final line. Wait for two identical EOFs.
+      const terminal = log.automatic && run && ['failed', 'succeeded', 'stopped'].includes(run.status);
+      const atEnd = start + bytes.length === size;
+      const complete = terminal && atEnd && continuous && cursor.terminalEof && expected === 0;
+      if (complete && partial) parts.push(partial);
       const fresh = cursor || log.runId ? parts : [];
       log.lastLines = [...(continuous ? log.lastLines || [] : []), ...parts].slice(-60).map((line) => line.slice(0, 65536));
-      log.cursor = { path: log.path, identity, offset: start + bytes.length, partial: partial.slice(-65536), byteRemainder: remainderBytes };
+      log.cursor = { path: log.path, identity, offset: start + bytes.length, partial: complete ? '' : partial.slice(-65536),
+        byteRemainder: complete ? '' : remainderBytes, terminalEof: Boolean(terminal && atEnd) };
       log.backlogBytes = Math.max(0, size - log.cursor.offset); log.lastPollAt = Date.now();
       let trainingContext = null;
-      if (log.runId && this.researchRequest) {
-        const run = await this.researchRequest('runGet', { id: log.runId });
-        if (run.serverId !== log.serverId) throw new Error('Log belongs to a different server');
+      if (run) {
         trainingContext = { raw: content, identity, base: start - (continuous ? Buffer.byteLength(cursor.partial || '', 'utf8') + Buffer.from(cursor.byteRemainder || '', 'base64').length : 0), source: 'log:' + crypto.createHash('sha256').update(log.path).digest('hex').slice(0, 24) };
       }
       const parsed = await parseLogInWorker(fresh, (log.patterns || []).filter((pattern) => !(log.disabledPatterns || []).includes(pattern)), log.patternMode || 'regex', log.trackLoss || Boolean(log.runId), trainingContext, trainingContext ? async (batch) => {
@@ -601,6 +745,11 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
         log.lastError = 'Timed-out patterns disabled; affected lines require review: ' + parsed.disabledPatterns.join(', ').slice(0, 400);
         log.lastErrorAt = Date.now(); log.pendingPreview = parts.slice(-60).map((line) => line.slice(0, 65536));
       } else if (!(log.disabledPatterns || []).length) { delete log.pendingPreview; delete log.lastError; }
+      if (complete && !parsed.timedOut) {
+        log.completedAt = log.lastPollAt;
+        log.enabled = false;
+        if (remainderBytes) { log.lastError = 'Incomplete UTF-8 sequence at the end of the log'; log.lastErrorAt = log.lastPollAt; }
+      }
       const hits = parsed.hits;
       if (hits.length) {
         log.lastHits = [...(log.lastHits || []), ...hits.map((line) => ({ line: line.slice(0, 500), at: Date.now() }))].slice(-20);
@@ -609,7 +758,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
         if (loss !== null) log.lossPoints = [...(log.lossPoints || []), loss].slice(-120);
         if (loss !== null || step !== null || epoch !== null) log.progressPoints = [...(log.progressPoints || []), { at: Date.now(), loss, step, epoch }].slice(-120);
       }
-      const item = hits.length ? { id: crypto.randomUUID(), type: 'log-hit', serverId: log.serverId, title: log.name + ' · pattern matched', body: hits.slice(0, 3).join(' | ').slice(0, 400), at: Date.now(), logId: log.id } : null;
+      const item = hits.length ? { id: crypto.randomUUID(), type: 'log-hit', serverId: log.serverId, title: redact(log.name) + ' · pattern matched', body: redact(hits.slice(0, 3).join(' | ')).slice(0, 400), at: Date.now(), logId: log.id } : null;
 
       const previousLogs = this.data.logs, previousEvents = this.data.events;
       this.data.logs = previousLogs.map((entry) => entry === original ? log : entry);

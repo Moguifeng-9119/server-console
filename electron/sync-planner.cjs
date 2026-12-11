@@ -2,10 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-function safeRelative(value) {
-  if (typeof value !== 'string' || !value || value.includes('\0') || value.includes('\\') || value.startsWith('/') || value.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error('Invalid relative sync path');
-  return value;
-}
+const { safeRelative, windowsName, transferEntries } = require('./transfer-paths.cjs');
 function exclusion(patterns) {
   if (!Array.isArray(patterns) || patterns.length > 100) throw new Error('At most 100 exclusion patterns are allowed');
   const expressions = patterns.map((pattern) => {
@@ -21,10 +18,6 @@ const endpoint = (cfg) => JSON.stringify([cfg.host, cfg.port || 22, cfg.username
 const exact = (a, b) => a && b && a.type === b.type && a.size === b.size && Math.abs(a.mtime - b.mtime) < 1;
 const localOverlap = (a, b) => { const relative = path.relative(a, b); return !relative || !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep); };
 const remoteOverlap = (a, b) => a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
-function windowsName(relative) {
-  if (relative.split('/').some((name) => /[<>:"|?*]/.test(name) || [...name].some((ch) => ch.charCodeAt(0) < 32) || /[. ]$/.test(name) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))) throw new Error('Remote filename cannot be represented safely on Windows: ' + relative);
-}
-
 class SyncPlanner {
   constructor({ directory, getConnection, getServers, transfers, now = Date.now, platform = process.platform, maxEntries = 10000 }) {
     this.file = path.join(directory, 'sync-runs.json');
@@ -68,8 +61,7 @@ class SyncPlanner {
     };
     const walkRemote = async (base, prefix = '') => {
       const listing = await conn.listDir(base);
-      for (const entry of listing.entries) {
-        if (['.', '..'].includes(entry.name)) continue;
+      for (const entry of transferEntries(listing.entries)) {
         const relative = prefix ? prefix + '/' + entry.name : entry.name; safeRelative(relative); limit();
         if (skip(relative)) continue;
         if (entry.type === 'link') { skipped.push(relative + ' (remote symlink)'); continue; }
@@ -195,7 +187,7 @@ class SyncPlanner {
               if (parent !== plan.remoteDir && !parent.startsWith(plan.remoteDir + '/')) throw new Error('Sync deletion escaped remote directory');
               const stat = await new Promise((resolve, reject) => sftp.lstat(absolute, (e, result) => e?.code === 2 ? resolve(null) : e ? reject(e) : resolve(result)));
               if (stat) {
-                if ((stat.mode & 0o170000) !== 0o100000 || !same(deletion.expected, { type: 'file', size: stat.size, mtime: stat.mtime * 1000 })) throw new Error(`Sync deletion target changed: ${relative}`);
+                if ((stat.mode & 0o170000) !== 0o100000 || !exact(deletion.expected, { type: 'file', size: stat.size, mtime: stat.mtime * 1000 })) throw new Error(`Sync deletion target changed: ${relative}`);
                 await new Promise((resolve, reject) => sftp.unlink(absolute, (e) => e ? reject(e) : resolve()));
               }
             } else {
@@ -203,7 +195,7 @@ class SyncPlanner {
               const fromRoot = path.relative(plan.localDir, parent);
               if (path.isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith('..' + path.sep)) throw new Error('Sync deletion escaped local directory');
               const stat = await fs.promises.lstat(absolute).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
-              if (stat) { if (!stat.isFile() || stat.isSymbolicLink() || !same(deletion.expected, { type: 'file', size: stat.size, mtime: stat.mtimeMs })) throw new Error(`Sync deletion target changed: ${relative}`); await fs.promises.unlink(absolute); }
+              if (stat) { if (!stat.isFile() || stat.isSymbolicLink() || !exact(deletion.expected, { type: 'file', size: stat.size, mtime: stat.mtimeMs })) throw new Error(`Sync deletion target changed: ${relative}`); await fs.promises.unlink(absolute); }
             }
             this.save();
           }

@@ -55,7 +55,12 @@ export function ServerManager({ onClose }: { onClose: () => void }) {
   useDialogFocus(!!confirmDel, delRef, () => setConfirmDel(null));
   useDialogFocus(confirmDup, dupRef, () => setConfirmDup(false));
 
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  const revision = useRef(0);
+  const invalidate = () => { revision.current++; setTesting(false); setTestResult(''); };
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    invalidate();
+    setDraft((d) => ({ ...d, [k]: v }));
+  };
 
   // 密码/口令留空 = 保留已存凭据（payload 中直接省略该键，避免空串覆盖）
   const payload = () => {
@@ -70,8 +75,7 @@ export function ServerManager({ onClose }: { onClose: () => void }) {
       compress: draft.compress,
     };
     if (draft.authType === 'agent') {
-      const agentPart = draft.agentPath.trim() ? { agentPath: draft.agentPath.trim() } : {};
-      return { ...base, keyPath: '', ...agentPart };
+      return { ...base, keyPath: '', agentPath: draft.agentPath.trim() };
     }
     if (draft.authType === 'password') {
       return draft.password ? { ...base, password: draft.password, keyPath: '' } : { ...base, keyPath: '' };
@@ -81,6 +85,7 @@ export function ServerManager({ onClose }: { onClose: () => void }) {
   };
 
   const startEdit = (c: ServerConfig) => {
+    invalidate();
     setEditing(c);
     setDraft({
       name: c.name,
@@ -100,21 +105,30 @@ export function ServerManager({ onClose }: { onClose: () => void }) {
   };
 
   const cancelEdit = () => {
+    invalidate();
     setEditing(null);
     setDraft(emptyDraft);
     setTestResult('');
   };
 
+  const canKeep = editing && editing.host === draft.host.trim() && editing.port === Number(draft.port) &&
+    editing.username === draft.username.trim() && (editing.proxyJump || '') === draft.proxyJump.trim() &&
+    editing.authType === draft.authType && (draft.authType !== 'key' || editing.keyPath === draft.keyPath.trim());
+
   const runTest = async () => {
+    const id = ++revision.current;
     setTesting(true); setTestResult(t('serverManager.testing'));
     try {
-      const res = await testServer(payload());
+      const res = await testServer({ ...payload(), id: editing?.id });
+      if (revision.current !== id) return;
       setTestResult(res.ok ? t('serverManager.testOk', {gpus: res.gpus, procs: res.processes}) : t('serverManager.testFail', {error: res.error}));
-    } catch (error) { setTestResult(t('serverManager.testFail', {error: String(error)})); }
-    finally { setTesting(false); }
+    } catch (error) { if (id === revision.current) setTestResult(t('serverManager.testFail', {error: String(error)})); }
+    finally { if (id === revision.current) setTesting(false); }
   };
 
   const doSave = async () => {
+    const id = ++revision.current;
+    setTesting(false);
     setConfirmDup(false);
     setSaving(true);
     setTestResult(t(editing ? 'serverManager.saving' : 'serverManager.adding'));
@@ -124,16 +138,19 @@ export function ServerManager({ onClose }: { onClose: () => void }) {
         if (!r?.ok) throw new Error(r?.error || t('serverManager.saveFail', {error: ''}));
         pushToast({ level: 'info', title: t('serverManager.updatedToast'), detail: payload().host });
         await refresh();
+        if (id !== revision.current) return;
         cancelEdit();
         setTestResult(t('serverManager.updatedMsg', { name: draft.name || draft.host }));
       } else {
         const res = await addServer(payload());
         if (!res || res.ok === false) throw new Error(res?.error || t('state.desktopOnly'));
         pushToast({ level: 'info', title: t('serverManager.addedToast'), detail: payload().host });
+        if (id !== revision.current) return;
         setDraft(emptyDraft);
         setTestResult(t('serverManager.addedMsg', { name: payload().name, host: payload().host }));
       }
     } catch (e) {
+      if (id !== revision.current) return;
       setTestResult(t('serverManager.saveFail', { error: e instanceof Error ? e.message : String(e) }));
     } finally {
       setSaving(false);
@@ -225,7 +242,7 @@ export function ServerManager({ onClose }: { onClose: () => void }) {
           </>
         ) : draft.authType === 'password' ? (
           <div className="field">
-            <label>{t('serverManager.password')}{editing ? t('serverManager.keepHint') : ''}</label>
+            <label>{t('serverManager.password')}{canKeep ? t('serverManager.keepHint') : ''}</label>
             <input className="mini" style={{ width: '100%' }} type="password" aria-label={t('serverManager.password')} value={draft.password} onChange={(e) => set('password', e.target.value)} />
           </div>
         ) : (
@@ -235,8 +252,8 @@ export function ServerManager({ onClose }: { onClose: () => void }) {
               <input className="mini mono" style={{ width: '100%' }} aria-label={t('serverManager.keyPath')} value={draft.keyPath} onChange={(e) => set('keyPath', e.target.value)} placeholder="/home/user/.ssh/id_rsa" />
             </div>
             <div className="field">
-              <label>{t('serverManager.passphrase', { keep: editing ? t('serverManager.keepHint') : '' })}</label>
-              <input className="mini" style={{ width: '100%' }} type="password" aria-label={t('serverManager.passphrase')} value={draft.passphrase} onChange={(e) => set('passphrase', e.target.value)} />
+              <label>{t('serverManager.passphrase', { keep: canKeep ? t('serverManager.keepHint') : '' })}</label>
+              <input className="mini" style={{ width: '100%' }} type="password" aria-label={t('serverManager.passphrase', { keep: canKeep ? t('serverManager.keepHint') : '' })} value={draft.passphrase} onChange={(e) => set('passphrase', e.target.value)} />
             </div>
           </>
         )}

@@ -215,7 +215,7 @@
     "notifyDone": "完了通知",
     "notifyFail": "失敗通知",
     "sound": "失敗時の音",
-    "pinned": "転送中は固定されます",
+    "pinned": "閉じても転送はバックグラウンドで続行します",
     "method": "方式",
     "recentFiles": "最近のファイル（{{done}}{{sep}}{{total}}）",
     "recentFilesFilter": "このタスクの最近のファイルを絞り込み…",
@@ -449,7 +449,7 @@
   },
   "ki": {
     "hint": "サーバにはインタラクティブ認証が必要です (例 2FA/MFA トークン)。",
-    "cancelFallback": "キャンセル (パスワードにフォールバック)",
+    "cancelFallback": "キャンセル",
     "submit": "送信"
   },
   "history": {
@@ -555,7 +555,7 @@
     "adding": "quing...",
     "cancel": "キャンセル",
     "syncMode": "既存のターゲットファイルをスキップ (sync モード)",
-    "syncModeTitle": "rsync 直接転送のみ。SFTP 中継では無効です",
+    "syncModeTitle": "直接転送と SFTP 中継の両方で既存ファイルを保持します",
     "queuedToast": "キューのリレー: → {{dst}}",
     "queuedDetail": "{{n}} アイテム → {{dir}}",
     "relayFail": "リレー失敗",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "ServerConsole の更新があります",
     "updateAvailableBody": "バージョン {{version}} をインストールできます。設定 → 更新 を開いてください。",
     "updateDownloadedTitle": "更新をダウンロードしました",
-    "updateDownloadedBody": "アプリ終了時に自動でインストールされます。"
+    "updateDownloadedBody": "アプリ終了時に自動でインストールされます。",
+    "serverInUse": "サーバーの変更や削除の前にタスク、ログ監視、同期、転送、ポート転送を停止してください。"
   },
   "monitor": {
     "title": "履歴モニタリング",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "この実行とローカル指標を削除しますか？リモートのファイルとタスクは保持されます。",
     "cleanupPending": "実行を削除しました。ローカル保存の復旧後にログ追跡設定を同期します。",
-    "workspaceUnavailable": "ワークスペースが存在しないか、別のサーバーに属しています。"
+    "workspaceUnavailable": "ワークスペースが存在しないか、別のサーバーに属しています。",
+    "compare": "実行を比較",
+    "closeComparison": "比較を閉じる",
+    "compareNote": "最大8件を比較。時間は各実行の開始後の秒数です。欠損値は利用不可のまま表示します。",
+    "compareMetric": "比較指標",
+    "compareAxis": "比較の横軸",
+    "elapsed": "経過秒数",
+    "finalMetric": "最終指標名（終了した実行）",
+    "metricMaximum": "指標の上限",
+    "applyFilter": "適用",
+    "clearFilter": "フィルターを解除",
+    "clearSelection": "選択を解除",
+    "selectionNote": "最新500件から最大8件を選択できます。",
+    "selectComparison": "{{name}} を比較",
+    "checkLaunch": "前回の起動を確認",
+    "metricMinimum": "最終値の下限"
+  },
+  "shell": {
+    "sidebar": "サイドバーを切り替える",
+    "width": "パネル幅を調整",
+    "lessGlass": "透明度を下げる",
+    "overview": "GPU リソース",
+    "filterTransfer": "ファイル名、パス、サーバーを検索",
+    "filterAlert": "サーバーまたは警告の種類を検索",
+    "pending": "処理中…",
+    "saveFirst": "保存してからテストを送信",
+    "installNow": "再起動してインストール",
+    "unavailable": "取得不可",
+    "failed": "操作に失敗しました。再試行してください。",
+    "filter": "フィルター",
+    "noOwners": "プロセスなし"
   }
 }

@@ -9,8 +9,9 @@ const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { TransferStaging } = require('./transfer-staging.cjs');
+const { transferEntries } = require('./transfer-paths.cjs');
 const { serializeTask, canResume, migrateTask } = require('./task-store.cjs');
-const { verifiedOffset, verifiedRemoteOffset, remoteStat, uploadPart, commitUpload, assertActive } = require('./safe-files.cjs');
+const { verifiedOffset, verifiedRemoteOffset, remoteStat, uploadPart, commitUpload, commitIfMissing, remoteExists, assertActive } = require('./safe-files.cjs');
 
 const DEFAULT_CONCURRENCY = 15; // 同时传输的顶层任务数（默认，可在设置中 1-15 调整）
 const MAX_CONCURRENT_TASKS = DEFAULT_CONCURRENCY;
@@ -78,12 +79,23 @@ function humanErr(e) {
 }
 
 // 把可读流泵到可写流，带背压、字节计数、可中止、可选全局限速
+// ssh2's automatic _final destroys the handle before the Writable can emit
+// finish on recent Node versions. Close the SFTP handle explicitly after all
+// writes were acknowledged, then wait for its close event before committing.
+function remoteWriter(sftp, file, offset) {
+  const stream = sftp.createWriteStream(file, {
+    start: offset, flags: offset ? 'a' : 'w', chunkSize: STREAM_CHUNK, autoClose: false,
+  });
+  stream.once('finish', () => stream.destroy());
+  return stream;
+}
+
 // limitTake: 管理器级共享令牌桶回调，入参字节数，返回需要暂停的毫秒数（0=不限）
 function pump(rs, ws, onBytes, gate, limitTake) {
   return new Promise((resolve, reject) => {
     let bytes = 0;
     let settled = false;
-    let backpressured = false;
+    let backpressured = false, ended = false, finished = false;
     let limitTimer = null;
     let offLimit = () => {};
     const maybeResume = () => {
@@ -124,11 +136,21 @@ function pump(rs, ws, onBytes, gate, limitTake) {
     });
     rs.on('error', fail);
     ws.on('error', fail);
+    if (gate.canceled) return fail(ABORT);
+    rs.once('close', () => {
+      if (!ended) fail(new Error('Source stream closed before end of file'));
+    });
+    ws.prependOnceListener('finish', () => { finished = true; });
     rs.on('data', (d) => {
-      bytes += d.length;
-      onBytes(bytes);
-      const ok = ws.write(d);
-      const wait = limitTake ? limitTake(d.length) : 0;
+      if (settled) return;
+      let ok, wait;
+      try {
+        bytes += d.length;
+        onBytes(bytes);
+        if (settled) return;
+        ok = ws.write(d);
+        wait = limitTake ? limitTake(d.length) : 0;
+      } catch (error) { return fail(error); }
       if (ok === false) {
         backpressured = true;
         rs.pause();
@@ -142,9 +164,14 @@ function pump(rs, ws, onBytes, gate, limitTake) {
         }, wait);
       }
     });
-    rs.on('end', () => ws.end());
+    rs.once('end', () => {
+      if (settled) return;
+      ended = true;
+      try { ws.end(); } catch (error) { fail(error); }
+    });
     ws.on('close', () => {
       if (settled) return;
+      if (!ended || !finished) return fail(new Error('Destination stream closed before write completed'));
       settled = true;
       offAbort();
       cleanup();
@@ -156,8 +183,9 @@ function pump(rs, ws, onBytes, gate, limitTake) {
 class TransferManager {
   // getConn(serverId) -> Promise<Connection>（由 ipc 注入，复用连接池）
   // knownHostsLine(host, port) -> 目标机 known_hosts 行（由 ipc 注入 hostkeys 信任库；直传防中间人）
-  constructor({ getConn, storeFile, notify, knownHostsLine, endpointIdentity }) {
+  constructor({ getConn, storeFile, notify, knownHostsLine, endpointIdentity, retainGroup = (_groupId) => false }) {
     this.getConn = getConn;
+    this.retainGroup = retainGroup;
     this.storeFile = storeFile || null;
     this.notify = typeof notify === 'function' ? notify : null; // 任务完成/失败系统通知回调
     this.knownHostsLine = typeof knownHostsLine === 'function' ? knownHostsLine : null;
@@ -240,6 +268,7 @@ class TransferManager {
       speed: t.speed,
       error: t.error,
       groupId: t.groupId,
+      completedDestination: t.completedDestination,
       serverName: t.serverName,
       peerName: t.peerName,
       direction: t.direction,
@@ -292,7 +321,7 @@ class TransferManager {
     const active = [];
     const rest = [];
     for (const t of this.tasks.values()) {
-      if (!['done', 'canceled'].includes(t.status) || t.stagedUploads?.length || t.stagedDownloads?.length || t._cleaning) active.push(t);
+      if (!['done', 'canceled'].includes(t.status) || t.stagedUploads?.length || t.stagedDownloads?.length || t._cleaning || this._retained(t)) active.push(t);
       else rest.push(t);
     }
     if (rest.length <= KEEP_FINISHED) return false;
@@ -311,11 +340,26 @@ class TransferManager {
 
   // ---- 持久化（用于跨重启断点续传）。异步原子写，绝不阻塞主进程事件循环 ----
   saveSoon() {
-    if (!this.storeFile) return;
-    clearTimeout(this._saveTimer);
+    if (!this.storeFile || this._saveTimer) return;
     this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
       this._persistNow();
     }, SAVE_DEBOUNCE);
+  }
+
+  async flush() {
+    clearTimeout(this._saveTimer);
+    this._saveTimer = null;
+    return this._persistNow();
+  }
+
+  _retained(task) {
+    return !!task.groupId && this.retainGroup(task.groupId);
+  }
+
+  getTask(id) {
+    const task = this.tasks.get(id);
+    return task && this.pub(task);
   }
 
   async _persistNow() {
@@ -523,6 +567,7 @@ class TransferManager {
 
   async _launch(t) {
     this.running++;
+    delete t.completedDestination;
     t.status = 'running';
     t._waitConflict = false;
     t.error = '';
@@ -659,6 +704,7 @@ class TransferManager {
     const conn = await this._conn(t.serverId);
     const localStat = await fsp.lstat(t.srcLocal);
     if (localStat.isDirectory()) return this._uploadTree(t, gate);
+    if (!localStat.isFile()) throw new Error('Unsupported file or symbolic link: ' + t.srcLocal);
     const sftp = await conn.sftp();
     t.size = localStat.size;
     await conn.mkdirpRemote(posixDir(t.dstRemote));
@@ -676,10 +722,12 @@ class TransferManager {
     );
     const finalStat = await fsp.stat(t.srcLocal);
     if (`${finalStat.size}:${finalStat.mtimeMs}` !== version) throw new Error('Source file changed during upload. Destination was not replaced.');
-    if ((await remoteStat(sftp, staged)).size !== t.size) throw new Error('Staged upload size mismatch');
+    const committed = await remoteStat(sftp, staged);
+    if (committed.size !== t.size) throw new Error('Staged upload size mismatch');
     await this._checkStaged(t, gate, staged);
     assertActive(gate);
     await commitUpload(sftp, staged, t.dstRemote);
+    t.completedDestination = { size: committed.size, mtime: committed.mtime * 1000 };
     await this._unstage(t, 'stagedUploads', staged);
   }
 
@@ -693,11 +741,7 @@ class TransferManager {
       return;
     }
     const local = fs.createReadStream(localAbs, { start: offset, highWaterMark: STREAM_CHUNK * 2 });
-    const remote = sftp.createWriteStream(remoteAbs, {
-      start: offset,
-      flags: offset ? 'a' : 'w',
-      chunkSize: STREAM_CHUNK,
-    });
+    const remote = remoteWriter(sftp, remoteAbs, offset);
     const bytes = await pump(local, remote, (d) => onBytes && onBytes(offset + d), gate, this._limiter());
     if (bytes !== size - offset) throw new Error('Source upload length changed');
   }
@@ -712,7 +756,7 @@ class TransferManager {
       t,
       gate,
       [{ key: srcRoot, isDir: true, size: 0, abs: srcRoot, remote: t.dstRemote }],
-      // 展开一个目录：建远程目录 + 列本地子项（符号链接按指向处理，悬空跳过）
+      // Only traverse regular files and directories. Link cycles must not escape the selected tree.
       async (j) => {
         await conn.mkdirpRemote(j.remote);
         const names = await fsp.readdir(j.abs, { withFileTypes: true });
@@ -720,21 +764,10 @@ class TransferManager {
         for (const d of names) {
           const abs = path.join(j.abs, d.name);
           const remote = posixJoin(j.remote, d.name);
-          let isDir = false;
-          let size = 0;
-          try {
-            if (d.isSymbolicLink()) {
-              const s2 = await fsp.stat(abs);
-              isDir = s2.isDirectory();
-              size = s2.size;
-            } else if (d.isDirectory()) {
-              isDir = true;
-            } else {
-              size = (await fsp.lstat(abs)).size;
-            }
-          } catch {
-            continue; // 无权限/悬空链接：不进入任务队列
-          }
+          const stat = await fsp.lstat(abs);
+          if (!stat.isFile() && !stat.isDirectory()) throw new Error('Unsupported file or symbolic link: ' + abs);
+          const isDir = stat.isDirectory();
+          const size = isDir ? 0 : stat.size;
           children.push({ key: abs, isDir, size, abs, remote });
         }
         return children;
@@ -777,7 +810,7 @@ class TransferManager {
     t._baseOffset = offset;
     t.transferred = offset;
     this.emit(t);
-    await this._downloadOneFile(gate, sftp, t.srcRemote, t.dstLocal, t.size, offset, (abs) =>
+    t.completedDestination = await this._downloadOneFile(gate, sftp, t.srcRemote, t.dstLocal, t.size, offset, (abs) =>
       onProgress(abs - offset, t.size), before, () => this._checkStaged(t, gate, undefined, part), part);
     await this._unstage(t, 'stagedDownloads', part);
   }
@@ -798,15 +831,17 @@ class TransferManager {
       if (bytes !== size - offset) throw new Error('Source download length changed. Destination was preserved.');
     } else if (onBytes) onBytes(size);
     const after = await remoteStat(sftp, remoteAbs);
-    if (before.size !== after.size || before.mtime !== after.mtime || (await fsp.stat(part)).size !== size) {
+    const committed = await fsp.lstat(part);
+    if (before.size !== after.size || before.mtime !== after.mtime || !committed.isFile() || committed.size !== size) {
       throw new Error('Source file changed during download. Destination was preserved.');
     }
     if (verify) await verify();
     assertActive(gate);
     await fsp.rename(part, localAbs);
+    return { size, mtime: committed.mtimeMs, dev: committed.dev, ino: committed.ino };
   }
 
-  // 目录下载：listDir 渐进展开（含 linkToDir 解析，不再把指向目录的符号链接当小文件）+ 有界文件并发
+  // Validate every directory level before scheduling children.
   async _downloadTree(t, gate) {
     t._isTree = true;
     const conn = await this._conn(t.serverId);
@@ -819,10 +854,11 @@ class TransferManager {
       // 展开一个远程目录：建本地目录 + 列远程子项（readdir 自带属性，无额外往返）
       async (j) => {
         await fsp.mkdir(j.local, { recursive: true });
+        if (!(await fsp.lstat(j.local)).isDirectory()) throw new Error('Destination directory is a symbolic link: ' + j.local);
         const listing = await withTimeout(conn.listDir(j.remote), DIR_LIST_TIMEOUT, j.remote);
-        return listing.entries.map((e) => ({
+        return transferEntries(listing.entries, { local: true, recursive: true }).map((e) => ({
           key: posixJoin(j.remote, e.name),
-          isDir: e.type === 'dir' || !!e.linkToDir,
+          isDir: e.type === 'dir',
           size: e.size || 0,
           remote: posixJoin(j.remote, e.name),
           local: path.join(j.local, e.name),
@@ -962,7 +998,7 @@ class TransferManager {
       let modeLines = '';
       if (useRsync) {
         // rsync：两端都有时最优，支持增量续传；--out-format 逐文件回传已完成文件名（@@前缀，stdout 实时流出），错误仍进日志
-        // 同步模式（ignoreExisting）仅 rsync 支持
+        // Use the same skip-existing policy as the fallback relay.
         const bandwidth = Number(this.options.limitBytes);
         const flags = '-aW --numeric-ids' + (t.ignoreExisting ? ' --ignore-existing' : '')
           + (Number.isFinite(bandwidth) && bandwidth > 0 ? ' --bwlimit=' + Math.max(1, Math.floor(bandwidth / 1024)) : '');
@@ -1079,9 +1115,17 @@ class TransferManager {
   // 单个文件中继（断点续传；0 字节直接建空文件，避免空流触发 SFTP Failure）
   async _relayOneFile(t, gate, sa, sb, srcAbs, dstAbs, size, onBytes, destinationConnection) {
     assertActive(gate);
+    const staged = uploadPart(dstAbs, t.id);
+    if (t.ignoreExisting && await remoteExists(sb, dstAbs)) {
+      if (t.stagedUploads?.includes(staged)) {
+        const entry = this.staging.journal.list().find((item) => item.taskId === t.id && item.path === staged);
+        if (!entry || !await this.staging.erase(entry)) throw new Error('Unable to remove a skipped file’s temporary copy');
+      }
+      onBytes?.(size);
+      return;
+    }
     const before = await remoteStat(sa, srcAbs);
     if (before.size !== size) throw new Error('Relay source changed before transfer');
-    const staged = uploadPart(dstAbs, t.id);
     await this._stage(t, 'stagedUploads', staged, dstAbs, destinationConnection);
     const offset = t._restart ? 0 : await this._verified(t, staged, (progress) => verifiedRemoteOffset(sa, sb, srcAbs, staged, size, gate, progress));
     assertActive(gate);
@@ -1091,7 +1135,7 @@ class TransferManager {
     } else if (offset < size) {
       const bytes = await pump(
         sa.createReadStream(srcAbs, { start: offset, chunkSize: STREAM_CHUNK }),
-        sb.createWriteStream(staged, { start: offset, flags: offset ? 'a' : 'w', chunkSize: STREAM_CHUNK }),
+        remoteWriter(sb, staged, offset),
         (d) => onBytes && onBytes(offset + d), gate, this._limiter(),
       );
       if (bytes !== size - offset) throw new Error('Relay source length changed');
@@ -1101,7 +1145,8 @@ class TransferManager {
       throw new Error('Relay source changed. Destination was preserved.');
     }
     assertActive(gate);
-    await commitUpload(sb, staged, dstAbs);
+    if (t.ignoreExisting) await commitIfMissing(sb, staged, dstAbs);
+    else await commitUpload(sb, staged, dstAbs);
     await this._unstage(t, 'stagedUploads', staged);
   }
 
@@ -1221,9 +1266,9 @@ class TransferManager {
       async (j) => {
         await connB.mkdirpRemote(j.dst);
         const listing = await withTimeout(connA.listDir(j.src), DIR_LIST_TIMEOUT, j.src);
-        return listing.entries.map((e) => ({
+        return transferEntries(listing.entries, { recursive: true }).map((e) => ({
           key: posixJoin(j.src, e.name),
-          isDir: e.type === 'dir' || !!e.linkToDir,
+          isDir: e.type === 'dir',
           size: e.size || 0,
           src: posixJoin(j.src, e.name),
           dst: posixJoin(j.dst, e.name),
@@ -1300,7 +1345,7 @@ class TransferManager {
   async remove(id) {
     const t = this.tasks.get(id);
     if (!t) return false;
-    if (t.status === 'running' || t._cleaning) return false;
+    if (t.status === 'running' || t._cleaning || this._retained(t)) return false;
     t._cleaning = true;
     try {
       if (t._cleanupPromise) await t._cleanupPromise;

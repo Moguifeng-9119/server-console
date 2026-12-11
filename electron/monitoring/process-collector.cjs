@@ -11,9 +11,10 @@ function num(v, fallback = 0) {
 }
 
 function parseProcesses(raw, gpuUuidMap = new Map()) {
-  const parts = String(raw || '').split('__PS__');
-  const appRaw = (parts[0] || '').replace(/__GPU_QUERY_(?:OK|FAILED)__/g, '').trim();
-  const psRaw = (parts[1] || '').trim();
+  const output = String(raw || '');
+  const marker = /^__PS__\r?$/m.exec(output);
+  const appRaw = output.slice(0, marker?.index).replace(/__GPU_QUERY_(?:OK|FAILED)__/g, '').trim();
+  const psRaw = marker ? output.slice(marker.index + marker[0].length).trim() : '';
 
   // Map pid -> array of { index, memMb }
   const pidToGpu = new Map();
@@ -70,8 +71,9 @@ function parseProcesses(raw, gpuUuidMap = new Map()) {
 async function pollProcesses(connection, gpuUuidMap = new Map(), timeoutMs = 8000) {
   const { stdout, stderr, code, signal } = await connection.exec(PROC_CMD, timeoutMs);
   if (signal || code !== undefined && code !== 0) throw new Error(stderr || `Process query failed (${signal || code})`);
+  if (!/^__PS__\r?$/m.test(stdout)) throw new Error('Process query returned an unsupported response');
   const result = parseProcesses(stdout, gpuUuidMap);
-  const gpuProcessesAvailable = String(stdout).split('__PS__', 1)[0].includes('__GPU_QUERY_OK__');
+  const gpuProcessesAvailable = /^__GPU_QUERY_OK__\r?\n__PS__\r?$/m.test(stdout);
   if (!gpuProcessesAvailable) {
     result.gpuProcs.clear();
     for (const process of result.processes) { process.gpu = null; process.gpuIndices = []; }

@@ -11,20 +11,7 @@ const jobId = (value) => { const id = String(value || ''); if (!/^\d{1,15}(?:_\d
 const remotePath = (value) => { const result = cleanText(value, 4096); if (!result.startsWith('/') || /[\r\n]/.test(result)) throw new Error('An absolute remote path is required'); return result; };
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-/** Export only configuration; credentials and secret-like assignments are omitted. */
-function redact(value, key = '', depth = 0) {
-  if (depth > 12) return undefined;
-  if (/password|passphrase|private.?key|keycontent|token|authorization|cookie|secret|credential|webhook|environment|api.?key|access.?key|^env$/i.test(key)) return undefined;
-  if (Array.isArray(value)) return value.slice(0, 2000).map((item) => redact(item, '', depth + 1));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([name]) => !['__proto__', 'constructor', 'prototype'].includes(name)).flatMap(([name, item]) => { const result = redact(item, name, depth + 1); return result === undefined ? [] : [[name, result]]; }));
-  if (typeof value === 'string') return value.slice(0, 65536)
-    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[REDACTED]')
-    .replace(/\b(?:Bearer\s+|sk-[A-Za-z0-9_-]{8,})[^\s'";]*/gi, '[REDACTED]')
-    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
-    .replace(/\b(password|passwd|token|secret|api[_-]?key|access[_-]?key)(\s*(?:=|:)\s*)(?:"[^"]*"|'[^']*'|[^\s;]+)/gi, '$1$2[REDACTED]')
-    .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@');
-  return typeof value === 'number' && !Number.isFinite(value) ? null : value;
-}
+const { redact } = require('./redaction.cjs');
 
 const publicServer = (server) => Object.fromEntries(['id', 'name', 'host', 'port', 'username', 'authType', 'keyPath', 'sshAlias', 'group', 'tags', 'color', 'notes'].flatMap((key) => server[key] === undefined ? [] : [[key, redact(server[key], key)]]));
 function webhookUrl(value) {
@@ -120,7 +107,9 @@ class ProductivityManager {
     if (value.enabled && !url) throw new Error('A webhook URL is required');
     const types = Array.isArray(value.types) ? [...new Set(value.types.map((type) => cleanText(type, 80)))].slice(0, 20) : old.types;
     const notification = { enabled: value.enabled === true, url, types, cooldownMs: Math.min(3600000, Math.max(10000, Number(value.cooldownMs) || 60000)) };
-    this.commit({ ...this.data, notification }); return this.notificationGet();
+    this.commit({ ...this.data, notification });
+    if (url !== old.url) this.lastDelivered.clear();
+    return this.notificationGet();
   }
   async dispatchEvent(event, test = false) {
     const settings = this.data.notification;
@@ -129,15 +118,24 @@ class ProductivityManager {
     const key = test ? 'test' : cleanText(event.serverId, 100) + ':' + cleanText(event.type, 80);
     if (this.dispatching.has(key) || this.lastDelivered.has(key) && this.now() - this.lastDelivered.get(key) < settings.cooldownMs) return { delivered: false, reason: 'cooldown' };
     if (this.dispatching.size >= 4) return { delivered: false, reason: 'busy' };
-    this.dispatching.add(key); this.lastDelivered.set(key, this.now());
-    if (this.lastDelivered.size > 2000) this.lastDelivered.delete(this.lastDelivered.keys().next().value);
-    try { return await this.deliver(webhookUrl(settings.url), { application: 'ServerConsole', event: redact({ type: cleanText(event.type, 80), serverId: cleanText(event.serverId, 100), title: cleanText(event.title, 240), body: cleanText(event.body, 4000), at: Number(event.at) || this.now() }) }); }
+    this.dispatching.add(key);
+    try {
+      const result = await this.deliver(webhookUrl(settings.url), {
+        application: 'ServerConsole',
+        event: redact({ type: cleanText(event.type, 80), serverId: cleanText(event.serverId, 100), title: cleanText(event.title, 240), body: cleanText(event.body, 4000), at: Number(event.at) || this.now() }),
+      });
+      if (result?.delivered && this.data.notification === settings) {
+        this.lastDelivered.set(key, this.now());
+        if (this.lastDelivered.size > 2000) this.lastDelivered.delete(this.lastDelivered.keys().next().value);
+      }
+      return result;
+    }
     finally { this.dispatching.delete(key); }
   }
   backupExport() {
     const supplied = this.exportState();
     const state = Object.fromEntries(['rules', 'watches', 'templates', 'layouts', 'preferences'].flatMap((key) => supplied[key] === undefined ? [] : [[key, redact(supplied[key], key)]]));
-    return { format: 'serverconsole-config', version: 1, createdAt: this.now(), servers: this.getServers().map(publicServer), workspaces: clone(this.data.workspaces), state, credentialsIncluded: false, warning: 'Credentials are omitted. Review command templates and paths before sharing.' };
+    return { format: 'serverconsole-config', version: 1, createdAt: this.now(), servers: this.getServers().map(publicServer), workspaces: redact(this.data.workspaces), state, credentialsIncluded: false, warning: 'Credentials are omitted. Review command templates and paths before sharing.' };
   }
   async backupImport(value, apply = false, operationId = String(crypto.randomUUID())) {
     if (!value || value.format !== 'serverconsole-config' || value.version !== 1 || Buffer.byteLength(JSON.stringify(value)) > 4 * 1024 * 1024) throw new Error('Invalid configuration backup');

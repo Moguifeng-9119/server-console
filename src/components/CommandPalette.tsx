@@ -41,6 +41,10 @@ export function CommandPalette({
     return all.filter((x) => (x.label + ' ' + (x.hint || '')).toLowerCase().includes(query));
   }, [q, actions]);
 
+  const selected = Math.max(0, Math.min(sel, items.length - 1));
+  useEffect(() => {
+    if (open) dialogRef.current?.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' });
+  }, [open, selected, q]);
   if (!open) return null;
 
   const commit = (idx: number) => {
@@ -59,6 +63,7 @@ export function CommandPalette({
       <div className="dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('topbar.search')} tabIndex={-1} style={{ width: 480, padding: 0 }} onClick={(e) => e.stopPropagation()}>
         <input
           ref={inputRef}
+          role="combobox" aria-expanded={open} aria-controls="palette-options" aria-activedescendant={items.length ? 'palette-option-' + selected : undefined}
           className="mini mono"
           style={{ width: '100%', border: 0, borderBottom: '1px solid var(--border)', borderRadius: 0, padding: 12, fontSize: 13 }}
           placeholder={t('palette.placeholder')} aria-label={t('palette.placeholder')}
@@ -70,16 +75,17 @@ export function CommandPalette({
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setSel((v) => Math.max(0, Math.min(v + 1, items.length - 1))); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((v) => Math.max(v - 1, 0)); }
-            else if (e.key === 'Enter') { e.preventDefault(); commit(sel); }
+            else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commit(selected); }
             else if (e.key === 'Escape') onClose();
           }}
         />
-        <div style={{ maxHeight: 320, overflow: 'auto' }}>
+        <div role="listbox" id="palette-options" style={{ maxHeight: 320, overflow: 'auto' }}>
           {items.length === 0 && <div className="empty">{t('palette.noMatch')}</div>}
           {items.map((it, i) => (
             <button
               key={it.id}
-              className={`pal-item ${i === sel ? 'on' : ''}`}
+              id={'palette-option-' + i} role="option" aria-selected={i === selected} tabIndex={-1}
+              className={`pal-item ${i === selected ? 'on' : ''}`}
               onClick={() => commit(i)}
               onMouseEnter={() => setSel(i)}
             >

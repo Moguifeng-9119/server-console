@@ -49,6 +49,18 @@ export class TelemetryStore {
     this.notifyServer(snap.id);
   }
 
+  failLane(serverId: string, lane: string, health?: Record<string, { healthy: boolean }>) {
+    const previous = this.getServer(serverId);
+    const monitoring = { ...previous.monitoring, laneHealth: { ...(previous.monitoring?.laneHealth || {}), ...health, [lane]: { ...health?.[lane], healthy: false } } };
+    const patch = lane === 'processes' || lane === 'legacy'
+      ? { gpuProcessesAvailable: false, gpus: previous.gpus.map((g) => ({ ...g, procs: [] })),
+        processes: previous.processes.map((p) => ({ ...p, gpu: null, gpuIndices: [] })) }
+      : {};
+    this.states.set(serverId, { ...previous, ...patch, monitoring });
+    this.notifyServer(serverId);
+    return { ...patch, monitoring };
+  }
+
   updateStatus(serverId: string, status: ServerStatus, error = '') {
     const prev = this.getServer(serverId);
     if (prev.status === status && prev.error === error) return;
@@ -82,6 +94,10 @@ export class TelemetryStore {
     return () => {
       this.globalListeners.delete(listener);
     };
+  }
+
+  remove(serverId: string) {
+    if (this.states.delete(serverId)) this.notifyServer(serverId);
   }
 
   clear() {

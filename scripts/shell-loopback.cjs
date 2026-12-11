@@ -3,7 +3,8 @@ const { Client } = require('ssh2');
 const { createFakeSshd } = require('./fake-sshd.cjs');
 
 async function main() {
-  const sshd = await createFakeSshd({ port: 0, root: '.' });
+  const credentials = { username: 'fixture', password: require('node:crypto').randomBytes(24).toString('hex') };
+  const sshd = await createFakeSshd({ port: 0, root: '.', credentials });
   const port = sshd.address().port;
   console.log('sshd on', port);
 
@@ -11,7 +12,7 @@ async function main() {
   const out = [];
   await new Promise((resolve, reject) => {
     conn.on('ready', resolve).on('error', reject);
-    conn.connect({ host: '127.0.0.1', port, username: 'u', password: 'p', readyTimeout: 8000 });
+    conn.connect({ host: '127.0.0.1', port, ...credentials, readyTimeout: 8000 });
   });
   console.log('connected');
 

@@ -3,6 +3,9 @@ const nodeCrypto = require('node:crypto');
 const lang = require('./lang.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
+const { prepareServer, sameEndpoint, sameConnection, inUse } = require('./server-lifecycle.cjs');
+const { serverSummary, publicEvent } = require('./status-summary.cjs');
+const { redact } = require('./redaction.cjs');
 const { Pool, Connection, setHostKeyChecker, setInteractiveHandler, setJumpResolver } = require('./ssh.cjs');
 const store = require('./store.cjs');
 const localfs = require('./localfs.cjs');
@@ -43,7 +46,7 @@ function broadcast(channel, payload) {
 
 function logError(tag, e) {
   try {
-    fs.appendFileSync(path.join(app.getPath('userData'), 'error.log'), `[${new Date().toISOString()}] ${tag}: ${e && e.stack ? e.stack : e}\n`);
+    fs.appendFileSync(path.join(app.getPath('userData'), 'error.log'), `[${new Date().toISOString()}] ${tag}: ${redact(String(e && e.stack ? e.stack : e))}\n`);
   } catch {
     /* noop */
   }
@@ -137,21 +140,10 @@ async function getConn(id) {
   return pool.get(getCfg(id));
 }
 
-// 服务器配置入库前校验/归一化（渲染进程传来的值不可尽信）
-function validateServerCfg(cfg) {
-  const host = String(cfg.host || '').trim();
-  const username = String(cfg.username || '').trim();
-  const port = Math.floor(Number(cfg.port) || 22);
-  const authType = cfg.authType === 'key' ? 'key' : 'password';
-  if (!host) throw new Error(lang.t('hostRequired'));
-  if (!username) throw new Error(lang.t('userRequired'));
-  if (port < 1 || port > 65535) throw new Error(lang.t('portInvalid'));
-  if (authType === 'key' && !String(cfg.keyPath || '').trim()) throw new Error(lang.t('keyRequired'));
-  return { host, username, port, authType };
-}
+function validateServerCfg(cfg) { return prepareServer(null, cfg); }
 
 const posixJoin = (dir, name) => (!dir || dir === '.' ? name : dir.replace(/\/$/, '') + '/' + name);
-const toLocalRel = (posixRel) => posixRel.split('/').join(path.sep);
+const { transferEntries } = require('./transfer-paths.cjs');
 const shq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 function formatBytesHuman(n) {
   const b = Number(n) || 0;
@@ -240,45 +232,52 @@ function registerIpc() {
     }
   });
 
+  const assertUnused = (id) => {
+    if (inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings })) throw new Error(lang.t('serverInUse'));
+  };
+  const resetConnection = (id) => {
+    closeServerTerminals(id); scheduler.remove(id); pool.remove(id);
+    published.delete(id); resources.delete(id); stagingAt.delete(id);
+    enqueueHistory(aggregator.removeServer(id));
+    workbench?.forgetServer(id);
+    broadcast('ssh:reset', id);
+    void historyStore?.request('gap', { server: id, at: Date.now() }).catch(historyError);
+  };
   ipcMain.handle('servers:update', (_e, cfg) => {
-    const i = servers.findIndex((s) => s.id === cfg.id);
-    if (i < 0) return { ok: false, error: lang.t('serverMissing') };
     try {
-      const patch = { ...cfg };
-      delete patch.id; // id 不可被覆盖
-      // 凭据键为 undefined/空串时视为“保持不变”，避免误覆盖已存凭据
-      for (const k of ['password', 'passphrase']) {
-        if (!patch[k]) delete patch[k];
+      const previous = getCfg(cfg.id);
+      const updated = prepareServer(previous, cfg);
+      const changed = !sameConnection(previous, updated);
+      if (!sameEndpoint(previous, updated)) assertUnused(previous.id);
+      const next = servers.map((server) => server === previous ? updated : server);
+      store.save(next);
+      if (changed) {
+        servers = next; resetConnection(previous.id); start();
+      } else {
+        // Preserve object identity for the live stream, shell and pending open calls.
+        Object.assign(previous, updated);
       }
-      const v = validateServerCfg({ ...servers[i], ...patch });
-      const next = [...servers];
-      next[i] = { ...servers[i], ...patch, ...v };
-      persist(next);
-      closeServerTerminals(cfg.id);
-      pool.remove(servers[i].id); // 凭据/端口可能已变，丢弃旧连接让下个采集周期用新配置重建
-      return { ok: true, server: store.publicView(servers[i]) };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    }
+      return { ok: true, server: store.publicView(updated) };
+    } catch (e) { return { ok: false, error: e.message }; }
   });
 
   ipcMain.handle('servers:remove', (_e, id) => {
-    persist(servers.filter((s) => s.id !== id));
-    closeServerTerminals(id);
-    pool.remove(id); scheduler.remove(id); published.delete(id); resources.delete(id); stagingAt.delete(id); enqueueHistory(aggregator.removeServer(id));
+    getCfg(id); assertUnused(id);
+    const next = servers.filter((s) => s.id !== id);
+    store.save(next); servers = next;
+    resetConnection(id); sequences.delete(id); start();
     return true;
   });
 
   ipcMain.handle('servers:test', async (_e, cfg) => {
-    const conn = new Connection({ id: '__test__', port: 22, ...cfg });
+    let conn;
     try {
+      const value = prepareServer(cfg.id ? getCfg(cfg.id) : null, cfg);
+      conn = new Connection({ ...value, id: '__test__' });
       const snap = await conn.collect();
       return { ok: true, gpus: snap.gpus.length, processes: snap.processes.length };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    } finally {
-      conn.close();
-    }
+    } catch (e) { return { ok: false, error: e.message }; }
+    finally { conn?.close(); }
   });
 
   ipcMain.handle('ssh:setInterval', (_e, ms) => {
@@ -599,10 +598,11 @@ function registerIpc() {
     let url = '';
     try {
       url = JSON.parse(fs.readFileSync(webhookFile(), 'utf8')).url || '';
-    } catch {
-      return { ok: true };
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
     }
-    if (!url) return { ok: true };
+    if (!url) return false;
     const text = `【${payload?.title || lang.t('alarm')}】${payload?.body || ''}`;
     let body;
     if (/qyapi\.weixin/.test(url)) body = { msgtype: 'text', text: { content: text } };
@@ -612,13 +612,17 @@ function registerIpc() {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 6000);
     try {
-      await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
-    } catch (e) {
-      logError('webhook send failed', e);
+      const response = await fetch(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+      if (!response.ok) throw new Error('Webhook HTTP ' + response.status);
+      if (/^(open\.feishu\.cn|qyapi\.weixin\.qq\.com|oapi\.dingtalk\.com)$/.test(new URL(url).hostname)) {
+        const result = await response.json();
+        const code = result && typeof result === 'object' ? (result['code'] ?? result['errcode'] ?? result['StatusCode']) : undefined;
+        if (code !== 0 && code !== '0') throw new Error('Webhook rejected the notification');
+      } else await response.body?.cancel();
     } finally {
       clearTimeout(timer);
     }
-    return { ok: true };
+    return true;
   }));
 
   // ============ 内嵌 SSH 终端 ============
@@ -759,6 +763,8 @@ function registerIpc() {
 
   // ============ 传输队列 ============
   transfers = new TransferManager({
+    retainGroup: (id) => !syncPlanner || !devsync || devsync.batches.has(id) ||
+      syncPlanner.runs.some((run) => run.id === id && ['copying', 'deleting'].includes(run.status)),
     getConn,
     endpointIdentity: (id, connection) => { const cfg = connection?.cfg || getCfg(id); return nodeCrypto.createHash('sha256').update(JSON.stringify([cfg.host, cfg.port || 22, cfg.username, cfg.proxyJump || ''])).digest('hex'); },
     storeFile: path.join(app.getPath('userData'), 'transfers.json'),
@@ -792,7 +798,7 @@ function registerIpc() {
   devsync = new DevSyncManager({
     storeFile: path.join(app.getPath('userData'), 'syncpairs.json'),
     enqueue: (jobs) => transfers.addMany(jobs),
-    getTask: (id) => transfers.list().find((task) => task.id === id),
+    getTask: (id) => transfers.getTask(id),
     getServers: () => servers,
   }).init();
   ipcMain.handle('devsync:list', wrap(() => devsync.list()));
@@ -815,21 +821,9 @@ function registerIpc() {
     },
     onEvent: (event) => { broadcast('workbench:event', event); void productivity?.dispatchEvent(event).catch((error) => logError('notification', error)); },
     // 用量统计：跨服务器聚合 history worker 里的 usage_minutes
-    usageQuery: async (rangeDays) => {
-      const byUser = new Map();
-      await Promise.all(servers.map(async (cfg) => {
-        try {
-          const rows = await historyStore.request('usage', { server: cfg.id, rangeDays });
-          for (const row of rows) {
-            const cur = byUser.get(row.user) || { user: row.user, totalMinutes: 0, byServer: {} };
-            cur.totalMinutes += row.totalMinutes;
-            cur.byServer[cfg.name] = (cur.byServer[cfg.name] || 0) + row.totalMinutes;
-            byUser.set(row.user, cur);
-          }
-        } catch { /* 单服务器失败不影响整体报表 */ }
-      }));
-      return [...byUser.values()].sort((a, b) => b.totalMinutes - a.totalMinutes);
-    },
+    usageQuery: (rangeDays) => historyStore.request('usageReport', {
+      servers: servers.map(({ id, name }) => ({ id, name })), rangeDays,
+    }),
   });
   workbench = workbenchLocal;
   workbench.init();
@@ -843,9 +837,12 @@ function registerIpc() {
       for (const imported of state.servers || []) {
         const existing = next.find((item) => item.id === imported.id);
         if (existing && (existing.host !== imported.host || (existing.port || 22) !== (imported.port || 22) || existing.username !== imported.username)) throw new Error('Backup endpoint differs from the existing server. Import into a separate configuration.');
-        const value = { ...imported, username: imported.username || 'root', authType: imported.authType === 'key' && imported.keyPath ? 'key' : 'password' };
-        const normalized = validateServerCfg(value);
-        if (existing) Object.assign(existing, value, normalized); else next.push({ ...value, ...normalized });
+        const value = { ...imported, username: imported.username || 'root', authType: imported.authType === 'agent' ? 'agent' : imported.authType === 'key' && imported.keyPath ? 'key' : 'password' };
+        const normalized = prepareServer(existing, value);
+        if (existing) {
+          // Configuration backups omit credentials. Never switch a saved authentication method on restore.
+          for (const field of ['name', 'group', 'tags', 'color', 'notes', 'sshAlias']) if (value[field] !== undefined) existing[field] = normalized[field];
+        } else next.push(normalized);
       }
       const prepared = {};
       for (const kind of ['rules', 'watches', 'templates']) {
@@ -884,7 +881,7 @@ function registerIpc() {
   ipcMain.handle('workbench:request', wrap(async (req) => {
     if (req?.operation === 'taskSave' && req.workspaceId && !productivity?.data.workspaces.some((workspace) => workspace.id === req.workspaceId && workspace.serverId === req.serverId)) throw new Error('Workspace belongs to a different server or no longer exists');
     if (['runList', 'runGet', 'runMetrics', 'runDelete'].includes(req?.operation)) {
-      if (req.operation === 'runList') return historyStore.request('runList', { serverId: req.serverId, workspaceId: req.workspaceId, limit: req.limit });
+      if (req.operation === 'runList') return historyStore.request('runList', { serverId: req.serverId, workspaceId: req.workspaceId, limit: req.limit, metric: req.metric, minimum: req.minimum, maximum: req.maximum });
       const run = await historyStore.request('runGet', { id: req.id || req.runId });
       if (req.serverId && run.serverId !== req.serverId) throw new Error('Run belongs to a different server');
       if (req.operation === 'runGet') return run;
@@ -979,14 +976,14 @@ function registerIpc() {
       await getConn(id);
       const jobs = [];
       const gid = `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      for (const item of items) {
+      for (const item of transferEntries(items, { local: true })) {
         const isDir = item.type === 'dir' || item.linkToDir;
         jobs.push({
           kind: 'download',
           serverId: id,
           serverName,
           srcRemote: item.path,
-          dstLocal: path.join(localDir, toLocalRel(item.name)),
+          dstLocal: path.join(localDir, item.name),
           name: item.name,
           size: isDir ? 0 : item.size || 0,
           groupId: gid,
@@ -1004,7 +1001,7 @@ function registerIpc() {
       await getConn(srcId);
       await getConn(dstId);
       const jobs = [];
-      for (const item of items) {
+      for (const item of transferEntries(items)) {
         const gid = `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         jobs.push({
           kind: 'relay',
@@ -1025,7 +1022,7 @@ function registerIpc() {
   );
 }
 
-// 跳板机凭据解析：优先复用已保存的、主机匹配的连接凭据；否则回退用目标自身凭据
+// A jump host may use only its own saved credentials.
 function resolveJump(cfg) {
   const raw = String(cfg.proxyJump || '').trim();
   if (!raw) return null;
@@ -1046,8 +1043,9 @@ function resolveJump(cfg) {
       port = p;
     }
   }
-  const hit = servers.find((s) => s.host === host && s.port === port && (!user || s.username === user));
-  const base = hit || cfg;
+  const matches = servers.filter((s) => s.host === host && (s.port || 22) === port && (!user || s.username === user));
+  if (matches.length !== 1) throw new Error(lang.t('serverMissing') + ' (' + host + ')');
+  const base = matches[0];
   return {
     host,
     port,
@@ -1060,7 +1058,7 @@ function resolveJump(cfg) {
   };
 }
 
-// 交互式认证（2FA/MFA）：广播给渲染层弹框作答，等待回复（2 分钟超时回退密码）
+// Interactive authentication expires without submitting stored credentials.
 const pendingInteractive = new Map();
 function handleInteractive({ name, prompts }) {
   const reqId = `ki_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1109,28 +1107,15 @@ module.exports = {
   // 手机状态页数据源：各服务器 GPU/显存/温度摘要 + 活跃传输 + 最近告警事件（纯只读，无凭据）
   statusSnapshot: () => ({
     generatedAt: Date.now(),
-    servers: servers.map((cfg) => {
-      const snap = workbench?.snapshots.get(cfg.id);
-      const age = snap ? Date.now() - snap.collectedAt : Infinity;
-      const fresh = age < Math.max(15000, intervalMs * 8);
-      return {
-        name: cfg.name,
-        status: snap && fresh ? snap.status : 'offline',
-        collectedAt: snap?.collectedAt || null,
-        cpu: snap ? snap.cpuUsage ?? null : null,
-        memUsed: snap ? snap.memUsed ?? null : null,
-        memTotal: snap ? snap.memTotal ?? null : null,
-        gpus: (snap && snap.gpus ? snap.gpus : []).slice(0, 16).map((g) => { const available = (key) => fresh && snap.status === 'online' && Date.now() - (g.observedAt || snap.collectedAt) < Math.max(15000, intervalMs * 8) && !g.unavailableMetrics?.includes(key) ? g[key] ?? null : null; return { index: g.index, name: g.name, util: available('util'), memUsed: available('memUsed'), memTotal: available('memTotal'), temp: available('temp') }; }),
-      };
-    }),
+    servers: servers.map((cfg) => serverSummary(cfg.name, workbench?.snapshots.get(cfg.id), intervalMs)),
     transfers: (transfers ? transfers.list() : []).slice(0, 20).map((t) => ({
-      name: t.name,
+      name: redact(t.name),
       kind: t.kind,
       active: ['running', 'queued', 'verifying', 'pending', 'starting'].includes(t.status),
       percent: t.size > 0 ? Math.min(100, (t.transferred / t.size) * 100) : 0,
       status: t.status,
     })),
-    events: ((workbench && workbench.data && workbench.data.events) || []).slice(0, 10).map((e) => ({ at: e.at, title: e.title, body: e.body || '' })),
+    events: ((workbench && workbench.data && workbench.data.events) || []).slice(0, 10).map(publicEvent),
   }),
   init, hasActiveTransfers: () => (transfers ? transfers.hasActive() : false),
-  shutdown: async () => { scheduler.stop(); if (historyTimer) clearInterval(historyTimer); for (const timer of backgroundTimers) clearInterval(timer); devsync?.stopAll(); syncPlanner?.close(); productivity?.close(); workbench?.close(); enqueueHistory(aggregator.flushAll()); await historyWriter?.close(); await historyStore?.close(); } };
+  shutdown: async () => { scheduler.stop(); if (historyTimer) clearInterval(historyTimer); for (const timer of backgroundTimers) clearInterval(timer); devsync?.stopAll(); syncPlanner?.close(); await transfers?.flush(); productivity?.close(); workbench?.close(); enqueueHistory(aggregator.flushAll()); await historyWriter?.close(); await historyStore?.close(); } };

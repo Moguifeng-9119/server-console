@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useEffect, useMemo, useState, useRef } from 'react';
 import { useStoreControls } from '../state';
 import { useTranslation } from 'react-i18next';
-import { freeGiB, gpuOwners, isFreshSample, gpuMetricAvailable } from '../resources';
+import { freeGiB, gpuOwners, displaySample, gpuMetricAvailable } from '../resources';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { api } from '../api';
 import type { ProcessItem, Server } from '../types';
@@ -11,24 +11,26 @@ import { useLiveServer } from '../telemetry/store';
 
 type SortKey = 'pid' | 'user' | 'cpu' | 'mem' | 'rssMb' | 'state' | 'command';
 
-function KpiStrip({ s }: { s: Server }) {
+function KpiStrip({ s, system, processes }: { s: Server; system: boolean; processes: boolean }) {
   const { colorOf } = useStoreControls();
   const { t } = useTranslation();
   const knownUtil = s.gpus.filter((g) => gpuMetricAvailable(g, 'util'));
-  const knownMemory = s.gpus.filter((g) => gpuMetricAvailable(g, 'memUsed') && gpuMetricAvailable(g, 'memTotal'));
+  const knownMemory = s.gpus.filter((g) => Number.isFinite(freeGiB(g)));
   const avg = knownUtil.length ? knownUtil.reduce((a, g) => a + g.util, 0) / knownUtil.length : null;
   const vram =
     (knownMemory.reduce((a, g) => a + g.memUsed, 0) / (knownMemory.reduce((a, g) => a + g.memTotal, 0) || 1)) * 100;
   const zombies = s.processes.filter((p) => p.state === 'Z').length;
+  const cpu = system && s.cpuUsage != null && Number.isFinite(s.cpuUsage) ? s.cpuUsage : null;
+  const memory = system && s.memTotal > 0 && s.memUsed >= 0 && s.memUsed <= s.memTotal;
   const cells: Array<{ k: string; v: string; color?: string }> = [
-    { k: t('kpi.processes'), v: String(s.processes.length) },
-    { k: t('kpi.zombies'), v: String(zombies), color: zombies ? 'var(--crit)' : undefined },
+    { k: t('kpi.processes'), v: processes ? String(s.processes.length) : '—' },
+    { k: t('kpi.zombies'), v: processes ? String(zombies) : '—', color: processes && zombies ? 'var(--crit)' : undefined },
     { k: t('kpi.avgGpu'), v: avg == null ? '—' : `${Math.round(avg)}%`, color: avg == null ? undefined : colorOf(avg) },
     { k: t('kpi.vram'), v: knownMemory.length ? `${Math.round(vram)}%` : '—', color: knownMemory.length ? colorOf(vram) : undefined },
-    { k: t('kpi.load'), v: s.loadAvg[0].toFixed(1) },
-    { k: t('kpi.cpu', { cores: s.cpuCores }), v: s.cpuUsage == null ? 'N/A' : `${s.cpuUsage}%`, color: s.cpuUsage == null ? undefined : colorOf(s.cpuUsage) },
-    { k: t('kpi.mem'), v: `${Math.round(s.memUsed)}/${Math.round(s.memTotal)}G`, color: colorOf((s.memUsed / s.memTotal) * 100) },
-    { k: t('kpi.swap'), v: `${s.swapUsed}/${s.swapTotal}G` },
+    { k: t('kpi.load'), v: system && Number.isFinite(s.loadAvg[0]) ? s.loadAvg[0].toFixed(1) : '—' },
+    { k: t('kpi.cpu', { cores: s.cpuCores || '—' }), v: cpu == null ? '—' : `${cpu}%`, color: cpu == null ? undefined : colorOf(cpu) },
+    { k: t('kpi.mem'), v: memory ? `${Math.round(s.memUsed)}/${Math.round(s.memTotal)}G` : '—', color: memory ? colorOf((s.memUsed / s.memTotal) * 100) : undefined },
+    { k: t('kpi.swap'), v: system && s.swapTotal >= 0 && s.swapUsed >= 0 && s.swapUsed <= s.swapTotal ? `${s.swapUsed}/${s.swapTotal}G` : '—' },
   ];
   return (
     <div className="kpi-strip">
@@ -67,7 +69,7 @@ function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: 
   return (
     <>
       {s.gpus.length >= 4 && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+        <div className="gpu-layout-toggle">
           <button className="btn mini" onClick={toggleMatrix} title={t('workbench.gpuLayout')}>
             {t(matrix ? 'workbench.detailed' : 'workbench.compact')}
           </button>
@@ -87,17 +89,17 @@ function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: 
             </div>
 
             <div className="metric-line">
-              <span className="num" style={{ fontSize: 'calc(var(--fs-kpi) - 6px)', color: colorOf(g.util) }}>
+              <span className="num" style={{ fontSize: 'calc(var(--fs-kpi) - 6px)', color: utilKnown ? colorOf(g.util) : undefined }}>
                 {utilKnown ? g.util + '%' : t('gpu.na')}
               </span>
               <span className="note">{t('gpu.util')}</span>
             </div>
             <div className="bar" style={{ marginTop: 6 }}>
-              <i style={{ width: `${utilKnown ? g.util + '%' : t('gpu.na')}`, background: colorOf(g.util) }} />
+              <i style={{ width: utilKnown ? g.util + '%' : '0%', background: colorOf(g.util) }} />
             </div>
 
             <div className="metric-line" style={{ marginTop: 10 }}>
-              <span className="num" style={{ fontSize: 15, color: colorOf(memPct) }}>
+              <span className="num" style={{ fontSize: 15, color: memoryKnown ? colorOf(memPct) : undefined }}>
                 {memoryKnown ? `${(g.memUsed / 1024).toFixed(1)} / ${(g.memTotal / 1024).toFixed(0)} GiB` : t('gpu.na')}
               </span>
               <span className="note">{memoryKnown ? t('gpu.vramPct', { v: memPct.toFixed(0) }) : t('gpu.na')}</span>
@@ -275,10 +277,12 @@ export const ServerPanel = memo(function ServerPanel({
   sampleNow: number;
   focusGpuIndex?: number;
 }) {
-  const s = useLiveServer(base)!;
+  const live = useLiveServer(base)!;
   const { kill, restartService, demo, refreshMs } = useStoreControls();
   const { t } = useTranslation();
-  const actionable = isFreshSample(s, demo, refreshMs, sampleNow, 'processes') && s.status === 'online';
+  const { server: s, system, processes: actionable, gpu: gpuFresh } = useMemo(
+    () => displaySample(live, demo, refreshMs, sampleNow), [live, demo, refreshMs, sampleNow]);
+  const delayed = [!gpuFresh && 'GPU', !system && t('kpi.mem'), !actionable && t('kpi.processes')].filter(Boolean);
   const hasSample = demo || !!s.collectedAt;
   useEffect(() => {
     if (tab === 'gpu' && hasSample && focusGpuIndex != null) document.querySelector(`[data-gpu-index="${focusGpuIndex}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -341,7 +345,7 @@ export const ServerPanel = memo(function ServerPanel({
 
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--gap)' }}>
+      <div className="server-identity">
         <button className="btn" onClick={onBack}>
           ← {t('nav.overview')}
         </button>
@@ -377,14 +381,14 @@ export const ServerPanel = memo(function ServerPanel({
         </div>
       )}
         <>
-          {!actionable && <div className="inline-status" role="status">{s.collectedAt ? `${t('workbench.updated', { time: new Date(s.collectedAt).toLocaleTimeString() })} · ${t('workbench.stale')}` : t('workbench.waiting')}</div>}
-          {hasSample && <KpiStrip s={s} />}
+          {s.status === 'online' && delayed.length > 0 && (tab === 'gpu' || tab === 'proc') && <div className="inline-status" role="status">{s.collectedAt ? t('workbench.stale') + ' · ' + delayed.join(' / ') : t('workbench.waiting')}</div>}
+          {hasSample && (tab === 'gpu' || tab === 'proc') && <KpiStrip s={s} system={system} processes={actionable} />}
           <div className="tabs">
             <button className={tab === 'gpu' ? 'on' : ''} onClick={() => onTab('gpu')}>
               {t('server.gpuTab', { n: s.gpus.length })}
             </button>
             <button className={tab === 'proc' ? 'on' : ''} onClick={() => onTab('proc')}>
-              {t('server.procTab', { n: s.processes.length })}
+              {t('server.procTab', { n: actionable ? s.processes.length : '—' })}
             </button>
             <button className={tab === 'files' ? 'on' : ''} onClick={() => onTab('files')}>
               {t('server.filesTab')}
@@ -395,12 +399,12 @@ export const ServerPanel = memo(function ServerPanel({
             <button className={tab === 'history' ? 'on' : ''} onClick={() => onTab('history')}>
               {t('monitor.title')}
             </button>
-            <span className="note" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
+            {(tab === 'files' || tab === 'gpu' || tab === 'proc') && <span className="note">
               {t(tab === 'files' ? 'server.filesHint' : 'workbench.processHint')}
-            </span>
+            </span>}
           </div>
           {tab === 'gpu' && hasSample && <GpuList s={s} actionable={actionable} focusGpuIndex={focusGpuIndex} onMenu={(pid, x, y) => setMenu({ pid, x, y })} />}
-          {tab === 'proc' && hasSample && <ProcessTable s={s} actionable={actionable} onMenu={(pid, x, y) => setMenu({ pid, x, y })} />}
+          {tab === 'proc' && hasSample && actionable && <ProcessTable s={s} actionable={actionable} onMenu={(pid, x, y) => setMenu({ pid, x, y })} />}
           {tab === 'history' && <HistoryPanel s={s} />}
         </>
 

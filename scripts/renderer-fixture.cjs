@@ -50,8 +50,8 @@ function installFixture(language = 'en') {
     };
   } });
   document.addEventListener('DOMContentLoaded', () => {
-    const caption = document.createElement('div'); caption.textContent = 'SIMULATED DEMO · no real server data';
-    caption.style.cssText = 'position:fixed;bottom:4px;left:240px;z-index:10000;padding:5px 10px;background:#123848;color:white;border-radius:6px;font:12px sans-serif;pointer-events:none';
+    const caption = document.createElement('div'); caption.dataset.fixtureCaption = 'true'; caption.textContent = 'SIMULATED DEMO · no real server data';
+    caption.style.cssText = 'position:fixed;bottom:4px;left:240px;z-index:10000;padding:5px 10px;background:#1c1c1c;color:white;border-radius:6px;font:12px sans-serif;pointer-events:none';
     document.body.append(caption);
   });
 }

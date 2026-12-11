@@ -36,10 +36,10 @@ export function isFreshSample(
   if (demo) return true;
   const laneWindow = Math.max(8000, refreshMs * 8);
   const overallWindow = Math.max(45000, refreshMs * 12);
+  const key = lane ?? 'gpu';
+  const health = server.monitoring?.laneHealth as Record<string, { healthy?: boolean }> | undefined;
+  if (health?.[key]?.healthy === false || health?.legacy?.healthy === false) return false;
   if (server.laneTimestamps) {
-    const key = lane ?? 'gpu'; // 整体新鲜度由 GPU 主通道门控
-    const health = server.monitoring?.laneHealth as Record<string, { healthy?: boolean }> | undefined;
-    if (health?.[key]?.healthy === false) return false;
     const at = server.laneTimestamps[key];
     return at != null && now - at < laneWindow;
   }
@@ -69,4 +69,25 @@ export function matchingGpus(
     && freeGiB(gpu) >= Math.max(0, minGiB)
     && (!model || gpu.name === model)
     && (!q || [server.name, server.host, server.group, gpu.name, ...gpuOwners(server, gpu)].join(' ').toLowerCase().includes(q)));
+}
+
+/** Use independent sampling clocks when a fresh GPU update carries old system or process data. */
+export function displaySample(server: Server, demo: boolean, refreshMs: number, now: number) {
+  const online = server.status === 'online';
+  const system = online && isFreshSample(server, demo, refreshMs, now, 'system');
+  const processes = online && isFreshSample(server, demo, refreshMs, now, 'processes');
+  const owners = processes && server.gpuProcessesAvailable !== false;
+  const interval = Math.max(refreshMs, server.monitoring?.effectiveIntervalMs || 0);
+  const gpu = online && isFreshSample(server, demo, interval, now, 'gpu');
+  const gpus = server.gpus.map((g) => {
+    const current = gpu && (demo || isFreshGpu(g, interval, now));
+    const invalid = (field: string) => !current || !gpuMetricAvailable(g, field);
+    const temp = invalid('temp') ? null : g.temp;
+    const power = invalid('power') ? null : g.power;
+    const fan = invalid('fan') ? null : g.fan;
+    if (current && owners && temp === g.temp && power === g.power && fan === g.fan) return g;
+    return { ...g, temp, power, fan, procs: owners ? g.procs : [],
+      unavailableMetrics: current ? g.unavailableMetrics : ['util', 'memUsed', 'memTotal', 'temp', 'fan', 'power'] };
+  });
+  return { system, processes, gpu, server: { ...server, gpus, gpuProcessesAvailable: owners } };
 }

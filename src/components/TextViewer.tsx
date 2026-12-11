@@ -34,10 +34,11 @@ export function TextViewer({
   const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const revision = useRef(0);
-  const requestClose = () => { if (dirty || saving) setErr(t('textViewer.unsavedNote')); else onClose(); };
+  const [blocked, setBlocked] = useState(false);
+  const requestClose = () => { if (dirty || saving) setBlocked(true); else onClose(); };
   useDialogFocus(true, ref, requestClose);
   useEffect(() => {
-    const blocked = () => setErr(t('textViewer.unsavedNote'));
+    const blocked = () => setBlocked(true);
     window.addEventListener('sc:blocked-navigation', blocked);
     return () => window.removeEventListener('sc:blocked-navigation', blocked);
   }, [t]);
@@ -49,6 +50,7 @@ export function TextViewer({
     const request = ++revision.current;
     setLoading(true);
     setErr('');
+    setBlocked(false);
     setDirty(false);
     api.sftpReadText(serverId, rp, readTail).then((r) => {
       if (request !== revision.current) return;
@@ -57,7 +59,7 @@ export function TextViewer({
         setText(r.data.text);
         setSaved(r.data.text); setContentHash(r.data.contentHash); setTruncated(r.data.truncated); setReviewing(false);
       } else setErr(r.error || t('textViewer.readFail'));
-    });
+    }).catch((error) => { if (request === revision.current) { setLoading(false); setErr(String(error?.message || error)); } });
   };
 
   useEffect(() => {
@@ -68,19 +70,22 @@ export function TextViewer({
   }, [rp, serverId]);
 
   const save = async () => {
-    if (!api) return;
+    if (!api || saving || !dirty) return;
     const request = revision.current;
-    setSaving(true);
-    const r = await api.sftpWriteText(serverId, rp, text, contentHash);
-    if (request !== revision.current) return;
-    setSaving(false);
-    if (r.ok) {
+    setSaving(true); setBlocked(false); setErr('');
+    try {
+      const r = await api.sftpWriteText(serverId, rp, text, contentHash);
+      if (request !== revision.current) return;
+      if (!r.ok) throw new Error(r.error || t('textViewer.saveFail'));
       setSaved(text); setReviewing(false); if (r.data && typeof r.data === 'object') setContentHash(r.data.contentHash);
-      setDirty(false);
+      setDirty(false); setBlocked(false);
       pushToast({ level: 'info', title: t('textViewer.savedToast'), detail: rp });
-    } else {
-      pushToast({ level: 'error', title: t('textViewer.saveFail'), detail: r.error });
-    }
+    } catch (error) {
+      if (request !== revision.current) return;
+      const detail = error instanceof Error ? error.message : String(error);
+      setErr(detail);
+      pushToast({ level: 'error', title: t('textViewer.saveFail'), detail });
+    } finally { if (request === revision.current) setSaving(false); }
   };
 
   return (
@@ -114,6 +119,7 @@ export function TextViewer({
               onChange={(e) => {
                 setText(e.target.value); setReviewing(false);
                 setDirty(e.target.value !== saved);
+                setBlocked(false); setErr('');
               }}
               spellCheck={false}
             />
@@ -122,7 +128,7 @@ export function TextViewer({
           )}
         </div>
         {reviewing && <div className="body" style={{ maxHeight: 220, overflow: 'auto' }}><strong>{t('features.reviewChanges', { defaultValue: 'Review changes' })}</strong><pre className="mono">{lineChanges(saved, text)}</pre><p className="note">{t('features.conflictCheck', { defaultValue: 'The remote content fingerprint will be checked before replacement.' })}</p></div>}
-        {err && dirty && <div role="alert" className="body" style={{ color: 'var(--warn)' }}>{err}</div>}
+        {(blocked || (err && dirty)) && <div role="alert" className="body" style={{ color: 'var(--warn)' }}>{err || t('textViewer.unsavedNote')}</div>}
         <div className="foot">
           {editable && (
             <button className="btn primary" disabled={!dirty || saving} onClick={() => { if (!reviewing) setReviewing(true); else void save(); }}>

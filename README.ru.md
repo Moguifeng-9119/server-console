@@ -7,9 +7,20 @@
 [Скачать](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![Ресурсы GPU на серверах](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>Посмотреть демонстрацию</summary>
+
+![Посмотреть демонстрацию](assets/demo/workflow.gif)
+
+</details>
 
 ## Новое в 0.19.0
+
+- Сравнивайте до восьми запусков по шагам или времени. Ширину полупрозрачных панелей настроек, оповещений и передач можно менять мышью или с клавиатуры.
 
 - Запуски обучения сохраняют команды, параметры, коды выхода, метрики JSONL/текста, кривые и диагностические данные. На главной переключаются ресурсы и эксперименты; метрики автоматически удаляются через 30 дней.
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## Проверки и границы
 
-В актуальном журнале указаны команды, результаты и непроверенные пункты. Два Linux-хоста проверили поток GPU, три уровня, счётчики и собственную задачу с кодом 7. Это не подтверждает парк серверов, передачу 100GB, реальный Slurm/MIG или все установщики.
+Журнал проверок содержит результаты испытаний SSH на реальном сервере, настольных пакетов и имитации десяти серверов, а также сведения об оборудовании и границах проверки.
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Языки и руководства
 
-Приложение и README доступны на десяти языках. Машинный перевод требует проверки носителями. Удалённый вывод сохраняет язык. Изображения — симуляции предыдущих версий.
+Приложение и README доступны на десяти языках. Машинный перевод требует проверки носителями. Вывод удалённых команд сохраняет исходный язык. На снимках экрана и в демонстрации показаны тестовые данные в светлой теме.
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[Эксперименты](assets/screenshots/experiments.png) · [История](assets/screenshots/history.png) · [Настройки](assets/screenshots/settings-en.png) · [Все снимки экрана](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

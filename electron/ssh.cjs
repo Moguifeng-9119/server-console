@@ -1,4 +1,5 @@
 const { Client } = require('ssh2');
+const { StringDecoder } = require('node:string_decoder');
 const lang = require('./lang.cjs');
 const fs = require('node:fs');
 
@@ -197,26 +198,23 @@ class Connection {
     if (this.client && this.status === 'online') return Promise.resolve();
     const attempt = ++this._attempt;
     const current = () => { if (this._attempt !== attempt) throw Object.assign(new Error('SSH connection attempt cancelled'), { staleConnection: true }); };
-    this.pending = (async () => {
+    const pending = (async () => {
       let ownedClient;
       try {
         /** @type {Record<string, any>} */
         const connectOpts = { host: this.cfg.host, port: this.cfg.port || 22, ...this.authConfig() };
-        if (hostKeyCheck) {
-          // TOFU 指纹校验：注入的 checker 返回 true 放行，抛错则记下原因并让握手失败
-          connectOpts.hostVerifier = (hkey, cb) => {
-            Promise.resolve()
-              .then(() => hostKeyCheck(this.cfg.host, this.cfg.port || 22, hkey))
-              .then((ok) => {
-                if (!ok) this._hostKeyError = this._hostKeyError || lang.t('hostVerify');
-                cb(ok !== false);
-              })
-              .catch((e) => {
-                this._hostKeyError = (e && e.message) || lang.t('hostVerify');
-                cb(false);
-              });
-          };
-        }
+        const verify = (cfg) => (hkey, cb) => {
+          Promise.resolve().then(() => hostKeyCheck(cfg.host, cfg.port || 22, hkey))
+            .then((ok) => {
+              if (ok !== true) this._hostKeyError = lang.t('hostVerify');
+              cb(ok === true && this._attempt === attempt);
+            }, (error) => {
+              this._hostKeyError = error?.message || lang.t('hostVerify');
+              cb(false);
+            });
+        };
+        this._hostKeyError = '';
+        if (hostKeyCheck) connectOpts.hostVerifier = verify(this.cfg);
         // ProxyJump：先建立跳板机连接，再把目标连接隧道进其通道（forwardOut）
         if (this.cfg.proxyJump && jumpResolver) {
           const jump = await Promise.resolve()
@@ -239,8 +237,9 @@ class Connection {
             });
             await new Promise((res, rej) => {
               jc.once('ready', res);
-              jc.once('error', (e) => rej(new Error(lang.t('jumpFailed', { detail: e.message }))));
-              jc.connect({ host: jump.host, port: jump.port || 22, ...authOpts(jump) });
+              jc.once('close', () => rej(new Error('SSH jump connection closed')));
+              jc.on('error', (e) => rej(new Error(lang.t('jumpFailed', { detail: this._hostKeyError || e.message }))));
+              jc.connect({ host: jump.host, port: jump.port || 22, ...authOpts(jump), ...(hostKeyCheck && { hostVerifier: verify(jump) }) });
             });
             current();
             connectOpts.sock = await new Promise((res, rej) =>
@@ -261,7 +260,6 @@ class Connection {
               this.error = '';
               this._fails = 0;
               this._nextRetryAt = 0;
-              this.pending = null;
               resolve();
             })
             .on('error', (err) => {
@@ -281,30 +279,34 @@ class Connection {
               if (this.client !== client) { reject(Object.assign(new Error('SSH connection was replaced'), { staleConnection: true })); return; }
               this.generation++;
               this.status = 'offline';
-              this.pending = null;
               this.dispose();
               reject(new Error('SSH connection closed'));
             });
-          // keyboard-interactive（2FA/MFA）：有注入的交互通道就走渲染层弹框；否则回退用配置密码作答
+          // Cancelling an interactive challenge must never submit a saved password.
           client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
             const qs = prompts.map((p) => p.prompt || '');
             Promise.resolve()
-              .then(() => (interactiveHandler ? interactiveHandler({ name: _name, prompts: qs }) : null))
-              .then((answers) => finish(Array.isArray(answers) && answers.length === qs.length ? answers : qs.map(() => this.cfg.password || '')))
-              .catch(() => finish(qs.map(() => this.cfg.password || '')));
+              .then(() => (interactiveHandler ? interactiveHandler({ name: this.cfg.name || this.cfg.host || _name, prompts: qs }) : qs.map(() => this.cfg.password || '')))
+              .then((answers) => finish(this.client === client && Array.isArray(answers) && answers.length === qs.length ? answers : []), () => finish([]));
           });
           this.client = client;
           client.connect(connectOpts);
         });
       } catch (e) {
-        if (this._attempt === attempt && (!ownedClient || this.client === ownedClient || !this.client)) { this.pending = null; this.dispose(); }
+        if (this._attempt === attempt && (!ownedClient || this.client === ownedClient || !this.client)) this.dispose();
         throw e;
       }
     })();
-    return this.pending;
+    this.pending = pending;
+    const clear = () => { if (this.pending === pending) this.pending = null; };
+    pending.then(clear, clear);
+    return pending;
   }
 
   dispose() {
+    this._sftpPending = null;
+    this._cancelSftp?.();
+    this._cancelSftp = null;
     if (this._sftp) {
       try {
         this._sftp.end();
@@ -343,99 +345,82 @@ class Connection {
   }
 
   exec(cmd, timeout = 15000) {
-    return this.connect().then(
-      () =>
-        new Promise((resolve, reject) => {
-          const generation = this.generation, client = this.client;
-          const stale = () => this.generation !== generation || this.client !== client;
-          const fail = (error) => { if (stale()) { error = Object.assign(new Error('SSH command belongs to a replaced connection'), { staleConnection: true }); } reject(error); };
-          client.exec(cmd, (err, stream) => {
-            if (err) return fail(err);
-            let out = '';
-            let errOut = '';
-            const timer = setTimeout(() => {
-              try {
-                stream.close();
-              } catch {
-                /* noop */
-              }
-              fail(new Error(lang.t('timeout')));
-            }, timeout);
-            stream
-              .on('close', (code, signal) => {
-                clearTimeout(timer);
-                if (stale()) { fail(new Error('Stale SSH result')); return; }
-                resolve({ stdout: out, stderr: errOut, code, signal });
-              })
-              .on('error', (error) => { clearTimeout(timer); fail(error); })
-              .on('data', (d) => (out += d.toString()))
-              .stderr.on('data', (d) => (errOut += d.toString()));
-          });
-        }),
-    );
+    return this._execute(cmd, { timeout });
   }
 
-  // 流式执行：过程中按行回调 stdout（用于实时解析 rsync 逐文件输出），结束时汇总
-  /**
-   * @param {string} cmd
+  /** @param {string} cmd
    * @param {{ onLine?: (line: string) => void; onStream?: (stream: unknown) => void; timeout?: number }=} opts
    */
-  execStream(cmd, { onLine, onStream, timeout = 0 } = {}) {
-    return this.connect().then(
-      () =>
-        new Promise((resolve, reject) => {
-          this.client.exec(cmd, (err, stream) => {
-            if (err) return reject(err);
-            if (onStream) {
-              try {
-                onStream(stream);
-              } catch {
-                /* noop */
-              }
-            }
-            // 百万文件的 rsync 逐文件输出可能极大；stdout/stderr 只保留尾部用于诊断
-            const OUT_CAP = 256 * 1024;
-            let out = '';
-            let errOut = '';
-            let buf = '';
-            const timer = timeout
-              ? setTimeout(() => {
-                  try {
-                    stream.close();
-                  } catch {
-                    /* noop */
-                  }
-                  reject(new Error(lang.t('timeout')));
-                }, timeout)
-              : null;
-            const feed = (chunk) => {
-              const s = chunk.toString();
-              out += s;
-              if (out.length > OUT_CAP * 2) out = out.slice(-OUT_CAP);
-              if (!onLine) return;
-              buf += s;
-              let idx;
-              while ((idx = buf.indexOf('\n')) >= 0) {
-                const line = buf.slice(0, idx).replace(/\r$/, '');
-                buf = buf.slice(idx + 1);
-                onLine(line);
-              }
-            };
-            stream
-              .on('close', (code) => {
-                if (timer) clearTimeout(timer);
-                if (buf.trim() && onLine) onLine(buf.replace(/\r$/, ''));
-                resolve({ stdout: out, stderr: errOut.slice(-OUT_CAP), code });
-              })
-              .on('data', (d) => feed(d))
-              .stderr.on('data', (d) => (errOut += d.toString()));
+  execStream(cmd, opts = {}) {
+    return this._execute(cmd, { ...opts, streaming: true });
+  }
+
+  /** @param {string} cmd
+   * @param {{ onLine?: (line: string) => void; onStream?: (stream: unknown) => void; timeout?: number; streaming?: boolean }} opts
+   */
+  async _execute(cmd, { onLine, onStream, timeout = 0, streaming = false }) {
+    await this.connect();
+    const generation = this.generation, client = this.client;
+    const stale = () => this.generation !== generation || this.client !== client;
+    const limit = streaming ? 256 * 1024 : 16 * 1024 * 1024;
+    return new Promise((resolve, reject) => {
+      let channel, settled = false, out = '', errOut = '', line = '', exitCode, exitSignal;
+      const output = new StringDecoder('utf8'), diagnostics = new StringDecoder('utf8');
+      const close = () => { try { channel?.close(); } catch { /* Channel is already gone. */ } };
+      const fail = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(stale() ? Object.assign(new Error('SSH connection was replaced'), { staleConnection: true }) : error);
+        close();
+      };
+      const timer = timeout ? setTimeout(() => fail(new Error(lang.t('timeout'))), timeout) : null;
+      const append = (text, stderr = false) => {
+        if (settled) return;
+        if (stale()) return fail(new Error('Stale SSH result'));
+        if (stderr) errOut += text;
+        else out += text;
+        if (out.length > limit || errOut.length > limit) {
+          if (!streaming) return fail(new Error('SSH command output exceeds the limit'));
+          if (out.length > limit * 2) out = out.slice(-limit);
+          if (errOut.length > limit * 2) errOut = errOut.slice(-limit);
+        }
+        if (!onLine || stderr) return;
+        const lines = (line + text).split('\n');
+        line = lines.pop().slice(-limit);
+        try { for (const row of lines) onLine(row.replace(/\r$/, '')); }
+        catch (error) { fail(error); }
+      };
+      try {
+        client.exec(cmd, (err, stream) => {
+          if (err) return fail(err);
+          channel = stream;
+          stream.on('error', fail);
+          stream.stderr?.on('error', fail);
+          if (settled) return close();
+          if (stale()) return fail(new Error('Stale SSH channel'));
+          stream.on('exit', (code, signal) => { exitCode = code; exitSignal = signal; });
+          stream.on('data', (chunk) => append(output.write(Buffer.from(chunk))));
+          stream.stderr?.on('data', (chunk) => append(diagnostics.write(Buffer.from(chunk)), true));
+          stream.on('close', (code, signal) => {
+            if (settled) return;
+            append(output.end()); append(diagnostics.end(), true);
+            if (settled) return;
+            try { if (onLine && line.trim()) onLine(line.replace(/\r$/, '')); }
+            catch (error) { return fail(error); }
+            settled = true;
+            clearTimeout(timer);
+            resolve({ stdout: out.slice(-limit), stderr: errOut.slice(-limit), code: code ?? exitCode, signal: signal ?? exitSignal });
           });
-        }),
-    );
+          try { onStream?.(stream); } catch (error) { fail(error); }
+        });
+      } catch (error) { fail(error); }
+    });
   }
 
   async collect() {
-    const { stdout } = await this.exec(COLLECT_CMD);
+    const { stdout, stderr, code, signal } = await this.exec(COLLECT_CMD);
+    if (signal || code !== 0) throw new Error(stderr || lang.t('commandFailed', { code: signal || code || '—', detail: 'collect' }));
     const parsed = parseSnapshot(stdout, this._cpuSample);
     this._cpuSample = parsed.cpuSample;
     const { cpuSample, ...snap } = parsed;
@@ -483,7 +468,16 @@ class Connection {
     const pending = this.connect().then(
       () =>
         new Promise((resolve, reject) => {
-          this.client.sftp((err, sftp) => {
+          const client = this.client, generation = this.generation;
+          const stale = () => reject(Object.assign(new Error('SFTP connection was replaced'), { staleConnection: true }));
+          if (!client || this._sftpPending !== pending) return stale();
+          this._cancelSftp = stale;
+          client.sftp((err, sftp) => {
+            if (client !== this.client || generation !== this.generation || this._sftpPending !== pending) {
+              try { sftp?.end(); } catch { /* Closing a disconnected channel is best effort. */ }
+              return stale();
+            }
+            this._cancelSftp = null;
             if (err) return reject(err);
             this._sftp = sftp;
             sftp.on('close', () => {
@@ -494,7 +488,7 @@ class Connection {
         }),
     );
     this._sftpPending = pending;
-    const clear = () => { if (this._sftpPending === pending) this._sftpPending = null; };
+    const clear = () => { if (this._sftpPending === pending) { this._sftpPending = null; this._cancelSftp = null; } };
     pending.then(clear, clear);
     return pending;
   }
@@ -578,7 +572,13 @@ class Connection {
     let cur = isAbs ? '' : '.';
     for (const seg of parts) {
       cur = cur ? posixJoin(cur, seg) : isAbs ? '/' + seg : seg;
-      await new Promise((resolve) => sftp.mkdir(cur, () => resolve())); // 已存在则忽略错误
+      await new Promise((resolve, reject) => sftp.mkdir(cur, (error) => {
+        if (!error) return resolve();
+        sftp.stat(cur, (statError, attrs) => {
+          if (!statError && (attrs?.isDirectory?.() || sftpType(attrs?.mode) === 'dir')) resolve();
+          else reject(error);
+        });
+      }));
     }
     return cur;
   }
@@ -644,7 +644,7 @@ function authOpts(cfg) {
     if (!agent) throw new Error(lang.t('agentMissing'));
     return { ...base, agent };
   }
-  if (cfg.keyPath) {
+  if (cfg.keyPath && (!cfg.authType || cfg.authType === 'key')) {
     try {
       return { ...base, privateKey: fs.readFileSync(cfg.keyPath), passphrase: cfg.passphrase || undefined };
     } catch (e) {
@@ -654,6 +654,7 @@ function authOpts(cfg) {
   return { ...base, password: cfg.password };
 }
 
+const { sameConnection } = require('./server-lifecycle.cjs');
 class Pool {
   constructor() {
     this.conns = new Map();
@@ -662,9 +663,7 @@ class Pool {
   get(cfg) {
     const cur = this.conns.get(cfg.id);
     if (cur) {
-      const changed =
-        cur.cfg.host !== cfg.host || cur.cfg.port !== cfg.port || cur.cfg.username !== cfg.username;
-      if (changed) {
+      if (!sameConnection(cur.cfg, cfg)) {
         cur.close();
       } else {
         cur.cfg = cfg;

@@ -13,6 +13,7 @@ import { api, isElectron } from './api';
 import i18n, { initializationWarning } from './i18n';
 import { appendSample, normalizeHistory } from './history';
 import { telemetryStore } from './telemetry/store';
+import { gpuMetricAvailable, isFreshGpu, isFreshSample } from './resources';
 import { settlePresentationImport } from './telemetry/config-backup';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -56,6 +57,7 @@ interface Store {
   servers: Server[];
   sampleNow: number;
   configs: ServerConfig[];
+  configsReady: boolean;
   demo: boolean;
   setDemo: (v: boolean) => void;
   hasApi: boolean;
@@ -101,6 +103,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [demoServers, setDemoServers] = useState<Server[]>([]);
   const mockRef = useRef<typeof import('./mock') | null>(null);
   const [configs, setConfigs] = useState<ServerConfig[]>([]);
+  const [configsReady, setConfigsReady] = useState(!isElectron);
+  const configRevision = useRef(0);
+  const configured = useRef<ServerConfig[]>([]);
+  const bufferedSnapshots = useRef(new Map<string, SnapshotPayload>());
   const [snaps, setSnaps] = useState<Record<string, SnapshotPayload>>({});
   const [histories, setHistories] = useState<Record<string, HistoryPoint[]>>({});
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -191,7 +197,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     if (!api) return;
-    setConfigs(await api.listServers());
+    const revision = ++configRevision.current;
+    const list = await api.listServers();
+    if (revision !== configRevision.current) return;
+    const invalidated = new Set<string>();
+    for (const previous of configured.current) {
+      const next = list.find((row) => row.id === previous.id);
+      if (!next || ['host', 'port', 'username', 'proxyJump'].some((key) => previous[key as keyof ServerConfig] !== next[key as keyof ServerConfig])) {
+        invalidated.add(previous.id);
+        bufferedSnapshots.current.delete(previous.id);
+        telemetryStore.remove(previous.id);
+        serverCache.current.delete(previous.id);
+      }
+    }
+    if (invalidated.size) {
+      setSnaps((values) => Object.fromEntries(Object.entries(values).filter(([id]) => !invalidated.has(id))));
+      setHistories((values) => Object.fromEntries(Object.entries(values).filter(([id]) => !invalidated.has(id))));
+      setAlertRecords((records) => records.filter((record) => !invalidated.has(record.serverId)));
+      knownAlerts.current = new Set([...knownAlerts.current].filter((key) => !invalidated.has(key.slice(key.indexOf(':') + 1))));
+    }
+    configured.current = list;
+    setConfigs(list);
+    setConfigsReady(true);
   }, []);
 
   useEffect(() => api?.onImportResult?.((result) => {
@@ -211,14 +238,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // 首次加载：有真实服务器配置就切到实数据，否则停在演示数据；同时回读上次会话的审计日志
   useEffect(() => {
     if (!api) return;
-    api.listServers().then((list) => {
-      setConfigs(list);
-      if (list.length) setDemo(false);
-    });
+    const fail = (error: unknown) => pushToast({ level: 'error', title: i18n.t('backend.error'), detail: String(error) });
+    void refresh().catch(fail);
     api.auditList().then((list) => {
       if (list.length) setAudit(list.map((e, i) => ({ ...e, id: -(i + 1) }))); // 负数 id 与本次会话的内存 id 区分
-    });
-  }, []);
+    }).catch(fail);
+  }, [refresh, pushToast]);
 
   // 审计：写内存视图 + 落盘（userData/audit.log，重启不丢）
   const logAudit = useCallback(
@@ -233,7 +258,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // 订阅主进程采集结果
   useEffect(() => {
     if (!api || demo) return;
-    const pendingSnapshots = new Map<string, SnapshotPayload>();
+    const pendingSnapshots = bufferedSnapshots.current;
     const flushSnapshots = () => {
       if (!pendingSnapshots.size) return;
       const values = [...pendingSnapshots.values()]; pendingSnapshots.clear();
@@ -241,20 +266,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setHistories((previous) => {
         const next = { ...previous };
         for (const sample of values) {
-          const valid = sample.gpus.filter((gpu) => !gpu.unavailableMetrics?.includes('util'));
+          const health = sample.monitoring?.laneHealth as Record<string, { healthy?: boolean }> | undefined;
+          if (health?.gpu?.healthy === false || health?.legacy?.healthy === false || sample.laneTimestamps && !sample.laneTimestamps.gpu) continue;
+          const valid = sample.gpus.filter((gpu) => !gpu.unavailableMetrics?.includes('util') && Number.isFinite(gpu.util));
           const value = valid.length === sample.gpus.length && valid.length ? valid.reduce((sum, gpu) => sum + gpu.util, 0) / valid.length : null;
           next[sample.id] = appendSample(next[sample.id] || [], { at: sample.laneTimestamps?.gpu || sample.collectedAt || Date.now(), value });
         }
         return next;
       });
     };
-    const timer = setInterval(flushSnapshots, 1000);
+    const seen = new Set<string>();
+    const timer = setInterval(flushSnapshots, Math.min(1000, refreshMs));
     const offSnap = api.onSnapshot((s) => {
       const sample = { ...s, collectedAt: s.collectedAt || Date.now() };
       telemetryStore.ingestSnapshot(sample); pendingSnapshots.set(s.id, sample);
+      if (!seen.has(s.id)) { seen.add(s.id); flushSnapshots(); }
     });
     const offStatus = api.onStatus((st) => {
-      if (st.status === 'online' && st.lane) return;
+      if (st.status === 'online' && st.lane) {
+        const patch = telemetryStore.failLane(st.id, st.lane, st.laneHealth);
+        const pending = pendingSnapshots.get(st.id);
+        if (pending) pendingSnapshots.set(st.id, { ...pending, ...patch });
+        setSnaps((prev) => prev[st.id] ? { ...prev, [st.id]: { ...prev[st.id], ...patch } } : prev);
+        if (st.lane === 'gpu' || st.lane === 'legacy') {
+          setHistories((prev) => ({ ...prev, [st.id]: appendSample(prev[st.id] || [], { at: Date.now(), value: null }) }));
+        }
+        return;
+      }
+      seen.delete(st.id);
       pendingSnapshots.delete(st.id); telemetryStore.updateStatus(st.id, st.status as SnapshotPayload['status'], st.error);
       setHistories((prev) => ({ ...prev, [st.id]: appendSample(prev[st.id] || [], { at: Date.now(), value: null }) }));
       setSnaps((prev) => {
@@ -281,9 +320,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       clearInterval(timer); offSnap();
+      flushSnapshots();
       offStatus();
     };
-  }, [demo]);
+  }, [demo, refreshMs]);
 
   // Only the small recent overview sparkline is restored here. Persistent
   // monitoring is collected and written independently by the main worker.
@@ -380,9 +420,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         for (const key of knownAlerts.current) if (key.slice(key.indexOf(':') + 1) === s.id && !key.startsWith('offline:')) keys.add(key);
         continue;
       }
-      if (s.gpus.some((g) => (g.temp ?? 0) >= tempAlert)) keys.add('temp:' + s.id);
-      if (s.gpus.some((g) => (g.memUsed / (g.memTotal || 1)) * 100 >= thresholds.crit)) keys.add('vram:' + s.id);
-      if (s.processes.some((p) => p.state === 'Z')) keys.add('zombie:' + s.id);
+      const assess = (type: string, values: (boolean | null)[]) => {
+        const key = type + ':' + s.id;
+        if (values.includes(true) || (values.includes(null) && knownAlerts.current.has(key))) keys.add(key);
+      };
+      const fresh = isFreshSample(s, demo, refreshMs, sampleNow);
+      const valid = (gpu: Server['gpus'][number]) => fresh && (demo || isFreshGpu(gpu, refreshMs, sampleNow));
+      assess('temp', fresh ? s.gpus.map((gpu) => valid(gpu) && gpuMetricAvailable(gpu, 'temp') ? gpu.temp! >= tempAlert : null) : [null]);
+      assess('vram', fresh ? s.gpus.map((gpu) => valid(gpu) && gpu.memTotal > 0 && gpuMetricAvailable(gpu, 'memTotal') && gpuMetricAvailable(gpu, 'memUsed')
+        ? gpu.memUsed / gpu.memTotal * 100 >= thresholds.crit : null) : [null]);
+      assess('zombie', [isFreshSample(s, demo, refreshMs, sampleNow, 'processes') ? s.processes.some((p) => p.state === 'Z') : null]);
     }
     const at = Date.now();
     const newRecords: AlertRecord[] = [];
@@ -406,26 +453,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       void api?.webhookSend({ title, body });
     }
     knownAlerts.current = keys;
-  }, [servers, demo, alertsEnabled, thresholds.crit, tempAlert, pushToast]);
+  }, [servers, demo, refreshMs, sampleNow, alertsEnabled, thresholds.crit, tempAlert, pushToast]);
 
   const addServer = useCallback(async (cfg: NewServer): Promise<AddResult> => {
     if (!api) return { ok: false, error: i18n.t('state.desktopOnly') };
     try {
       const res = await api.addServer(cfg);
       if (!res?.ok) return { ok: false, error: res?.error || i18n.t('workbench.noOutput') };
-      setConfigs(await api.listServers());
+      await refresh();
       setDemo(false);
       return { ok: true, created: res.server };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
-  }, []);
+  }, [refresh]);
 
   const removeServer = useCallback(async (id: string) => {
     if (!api) return;
     await api.removeServer(id);
-    setConfigs(await api.listServers());
-  }, []);
+    await refresh();
+  }, [refresh]);
 
   const testServer = useCallback(async (cfg: NewServer) => {
     if (!api) return { ok: false, error: i18n.t('state.desktopOnly') };
@@ -493,7 +540,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (pct >= thresholds.crit) return 'var(--crit)';
       if (pct >= thresholds.high) return 'var(--high)';
       if (pct >= thresholds.warn) return 'var(--warn)';
-      return 'var(--ok)';
+      return 'var(--text)';
     },
     [thresholds],
   );
@@ -503,6 +550,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       servers,
       sampleNow,
       configs,
+      configsReady,
       demo,
       setDemo,
       hasApi: isElectron,
@@ -536,6 +584,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       servers,
       sampleNow,
       configs,
+      configsReady,
       demo,
       refresh,
       addServer,

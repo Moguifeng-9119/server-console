@@ -7,6 +7,15 @@ afterEach(() => { for (const db of databases.splice(0)) db.close(); });
 const create = (db) => db.create({ id: 'run-a', serverId: 'host-a', taskId: 'task-a', name: 'Training', command: 'TOKEN=private python train.py', parameters: { lr: 0.001, api_key: 'private' } });
 const point = (at, sourceId, value = 0.2) => ({ name: 'loss', value, at, step: 1, source: '/work/log', sourceId });
 describe('durable experiment runs', () => {
+  it('filters reconciled runs by their retained final summary and rejects non-finite bounds', () => {
+    const db = fixture(), run = create(db);
+    db.append({ runId: run.id, points: [point(Date.now(), 'final', 0.1)] });
+    expect(db.list({ metric: 'loss', maximum: 0.2 })).toEqual([]);
+    db.update({ id: run.id, status: 'succeeded', exitCode: 0 });
+    expect(db.list({ metric: 'loss', maximum: 0.2 })[0].summary[0].value).toBe(0.1);
+    expect(db.list({ metric: 'loss', maximum: 0.05 })).toEqual([]);
+    expect(() => db.list({ metric: 'loss', maximum: NaN })).toThrow();
+  });
   it('retains evidence for repeated-step stalls and the matching filesystem only', () => {
     const db = fixture(), now = Date.now(), run = db.create({ serverId: 'host', name: 'Stalled', cwd: '/work/train', startedAt: now - 20 * 60000 });
     db.update({ id: run.id, status: 'running' });

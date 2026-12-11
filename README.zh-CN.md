@@ -7,9 +7,20 @@
 [下载](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![多服务器 GPU 资源总览](assets/screenshots/overview.png)
+
+<details>
+<summary>查看操作演示</summary>
+
+![查看操作演示](assets/demo/workflow.gif)
+
+</details>
 
 ## 0.19.0 更新
+
+- 按步数或运行时长对齐，最多同时对比 8 次实验。设置、告警和传输改用浅色半透明抽屉，支持拖动边缘或用键盘调节宽度。
 
 - 持久化训练 Run 串联启动命令、参数、退出码、JSONL/文本指标、曲线与异常证据。主页可切换“资源”和“实验”；训练指标保留 30 天并自动清理。
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## 验证与范围
 
-准确命令、结果与待验项目见本版验证记录。两台真实 Linux SSH 主机已测试 GPU 流、三类采集通道、资源计数和退出码为 7 的专用任务。这些检查不代表生产集群、100GB 传输、真实 Slurm/MIG 或全部系统安装器均已验证。
+验证记录列出了真机 SSH、桌面安装包和十台模拟主机的测试结果、设备配置与未验证项目。
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 语言与指南
 
-应用和 README 提供十种语言，机器辅助翻译仍需母语审校；远端输出保留原语言。下方截图为历史版本的模拟示例，不作为当前性能证据。
+应用和 README 均提供十种语言，机器辅助翻译仍需母语审校。远程命令保留原文。截图和动图均使用浅色主题与模拟数据。
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[实验看板](assets/screenshots/experiments.png) · [历史监控](assets/screenshots/history-zh.png) · [设置](assets/screenshots/settings.png) · [全部截图](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

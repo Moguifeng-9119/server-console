@@ -3,6 +3,17 @@
 This release connects explicitly launched tasks to persistent experiment runs,
 training curves, logs and diagnostic evidence.
 
+- Use a light graphite interface with adjustable Settings, Alerts and Transfers
+  drawers, keyboard resizing and reduced transparency. New screenshots and a
+  short demo show all major views with simulated data.
+- Compare up to eight runs by step or elapsed time. Filter by final metrics
+  and export values with their minimum, maximum and missing counts.
+- Preserve terminal sessions when renaming a server. Isolate late replies and
+  cached measurements when a connection changes. Keep live lanes available
+  when a single collector fails.
+- Retry failed automatic sync batches, verify completed file writes and
+  keep active transfer groups during cleanup. Large folder listings render
+  only the rows in view.
 - Switch the home page between Resources and Experiments. The selected view is
   remembered; GPU resources retain the default four cards per row.
 - Create a training run with a command, absolute directory, GPU selection,
@@ -43,7 +54,5 @@ AppImage on Linux. Compare downloads with the attached SHA256SUMS.txt.
 Windows packages are unsigned; macOS packages are unsigned/unnotarized and use
 manual updating.
 
-See the [validation ledger](VALIDATION-0.19.0.md) and
-[workbench guide](WORKBENCH-GUIDE.md). Multi-run comparison, reproducibility
-manifests, MLflow, desktop/headless integration, durable notification delivery,
-Monaco and task/Slurm submission are subsequent roadmap stages.
+See the [validation ledger](https://github.com/Moguifeng-9119/server-console/blob/v0.19.0/docs/VALIDATION-0.19.0.md)
+and [workbench guide](https://github.com/Moguifeng-9119/server-console/blob/v0.19.0/docs/WORKBENCH-GUIDE.md).

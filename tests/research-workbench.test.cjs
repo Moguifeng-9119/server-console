@@ -48,6 +48,24 @@ describe('task to persisted training run', () => {
     manager.task(task.id).runDeleted = false;
     await manager.taskStatus(task.id); expect(manager.task(task.id).runDeleted).toBe(true); expect(db.list()).toEqual([]);
   });
+  it('flushes a final unterminated owned line once at stable EOF, leaving manual logs enabled', async () => {
+    const { manager, db, state, exec } = fixture();
+    const saved = await manager.request({ operation: 'taskSave', serverId: 'host', command: 'train' });
+    const task = await manager.startTask(saved.id);
+    await manager.taskStatus(saved.id);
+    const at = Date.now() - 20000;
+    state.content = JSON.stringify({ timestamp_ms: at, step: 1, loss: 0.32 });
+    const first = await manager.pollLog(task.logWatcherId);
+    expect(first.cursor.partial).toBe(state.content);
+    expect(db.metrics({ runId: task.remoteId, name: 'loss' }).total).toBe(0);
+    exec.mockResolvedValueOnce({ code: 0, stdout: '__SC_LOG__ 1:2 ' + first.cursor.offset + ' ' + first.cursor.offset + ' 0\n' });
+    const final = await manager.pollLog(task.logWatcherId);
+    expect(final.enabled).toBe(false); expect(final.cursor.partial).toBe('');
+    expect(db.metrics({ runId: task.remoteId, name: 'loss' }).points).toMatchObject([{ at, value: 0.32 }]);
+    const calls = exec.mock.calls.length; await manager.tickLogs(); expect(exec.mock.calls).toHaveLength(calls);
+    const log = await manager.request({ operation: 'logSave', serverId: 'host', runId: task.remoteId, path: '/other', trackLoss: true });
+    expect((await manager.pollLog(log.id)).enabled).toBe(true);
+  });
   it('commits fractional timestamp logs to SQLite and advances the cursor', async () => {
     const { manager, db, state } = fixture(), run = db.create({ serverId: 'host', name: 'Time precision' });
     state.content = JSON.stringify({ timestamp: Date.now() / 1000 - 0.0001, step: 1, loss: 0.3 }) + '\n';

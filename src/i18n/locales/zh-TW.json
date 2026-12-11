@@ -215,7 +215,7 @@
     "notifyDone": "完成通知",
     "notifyFail": "失敗通知",
     "sound": "失敗提示音",
-    "pinned": "傳輸中已釘住，不會被誤關",
+    "pinned": "關閉面板後傳輸會在背景繼續",
     "method": "方式",
     "recentFiles": "最近傳輸檔案（{{done}}{{sep}}{{total}}）",
     "recentFilesFilter": "過濾本任務最近檔案…",
@@ -449,7 +449,7 @@
   },
   "ki": {
     "hint": "伺服器要求互動式認證（如二次驗證碼）。",
-    "cancelFallback": "取消（回退密碼）",
+    "cancelFallback": "取消",
     "submit": "提交"
   },
   "history": {
@@ -555,7 +555,7 @@
     "adding": "加入中…",
     "cancel": "取消",
     "syncMode": "跳過目標已有檔案（同步模式）",
-    "syncModeTitle": "僅適用於 rsync 直傳；SFTP 中繼會忽略此選項",
+    "syncModeTitle": "直傳與 SFTP 中繼都會保留目標端已有的檔案",
     "queuedToast": "已加入互傳佇列：→ {{dst}}",
     "queuedDetail": "{{n}} 項 → {{dir}}",
     "relayFail": "互傳失敗",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "ServerConsole 有新版本",
     "updateAvailableBody": "版本 {{version}} 已可安裝。開啟 設定 → 更新。",
     "updateDownloadedTitle": "更新已下載",
-    "updateDownloadedBody": "結束軟體時會自動安裝更新。"
+    "updateDownloadedBody": "結束軟體時會自動安裝更新。",
+    "serverInUse": "請先停用相關工作、日誌監看、同步、傳輸或連接埠轉送，再變更或刪除伺服器。"
   },
   "monitor": {
     "title": "歷史監控",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "刪除此執行記錄與本機指標？遠端檔案和任務會保留。",
     "cleanupPending": "執行記錄已刪除，日誌追蹤設定將在本機儲存恢復後同步。",
-    "workspaceUnavailable": "工作區已不存在或屬於其他伺服器。"
+    "workspaceUnavailable": "工作區已不存在或屬於其他伺服器。",
+    "compare": "對比執行",
+    "closeComparison": "關閉對比",
+    "compareNote": "最多對比八次執行。時間軸按各自啟動後的秒數對齊，缺失資料保持不可用。",
+    "compareMetric": "對比指標",
+    "compareAxis": "對比橫軸",
+    "elapsed": "啟動後秒數",
+    "finalMetric": "最終指標名稱（已結束執行）",
+    "metricMaximum": "指標上限",
+    "applyFilter": "套用篩選",
+    "clearFilter": "清除篩選",
+    "clearSelection": "清空選擇",
+    "selectionNote": "可從最近 500 筆結果中選擇最多八次執行。",
+    "selectComparison": "對比 {{name}}",
+    "checkLaunch": "核對上次啟動",
+    "metricMinimum": "最終指標下限"
+  },
+  "shell": {
+    "sidebar": "切換側邊欄",
+    "width": "調整面板寬度",
+    "lessGlass": "降低透明度",
+    "overview": "GPU 資源",
+    "filterTransfer": "搜尋檔名、路徑或伺服器",
+    "filterAlert": "搜尋伺服器或警示類型",
+    "pending": "處理中…",
+    "saveFirst": "儲存後再傳送測試通知",
+    "installNow": "立即重新啟動並安裝",
+    "unavailable": "無法取得",
+    "failed": "操作失敗，請重試",
+    "filter": "篩選",
+    "noOwners": "無程序"
   }
 }

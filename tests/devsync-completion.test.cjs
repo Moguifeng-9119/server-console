@@ -16,6 +16,31 @@ function setup() {
 }
 afterEach(() => { for (const manager of managers.splice(0)) manager.stopAll(); for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true }); });
 describe('save-and-upload completion state', () => {
+  it('normalizes saved roots and applies nested globs to both scan and watch', () => {
+    const { manager, directory, pair, tasks } = setup();
+    const root = directory.split(path.sep).join('/') + '/';
+    manager.save({ ...pair, localDir: root, excludes: ['pairs.json', 'data/**'] });
+    const file = path.join(directory, 'data', 'a', 'b.txt');
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'excluded');
+    manager._handleChange(pair.id, file);
+    expect(manager.pending.get(pair.id)?.size || 0).toBe(0);
+    manager.pickOnce(pair.id);
+    expect([...tasks.values()].map((t) => t.name)).toEqual(['run.py']);
+  });
+  it('retries only the file locked during stat and keeps its latest contents', async () => {
+    const { manager, directory, pair, tasks } = setup();
+    const file = path.join(directory, 'run.py'), other = path.join(directory, 'another.py');
+    fs.writeFileSync(other, 'ok');
+    manager.pending.set(pair.id, new Set([file, other]));
+    const spy = vi.spyOn(fs.promises, 'stat').mockRejectedValueOnce(Object.assign(new Error('locked'), { code: 'EBUSY' }));
+    try { await expect(manager._flush(pair.id)).rejects.toThrow('locked'); } finally { spy.mockRestore(); }
+    expect(manager.list()[0]).toMatchObject({ status: 'error', lastError: 'locked' });
+    expect(manager.pending.get(pair.id)).toEqual(new Set([file]));
+    fs.writeFileSync(file, 'latest');
+    manager._handleChange(pair.id, file);
+    await manager._flush(pair.id);
+    expect([...tasks.values()].map((t) => [t.name, t.size])).toEqual([['another.py', 2], ['run.py', 6]]);
+  });
   it('keeps the rescan error when scanning any directory fails', () => {
     const { manager, pair, directory, tasks } = setup(); fs.mkdirSync(path.join(directory, 'blocked'));
     pair.needsRescan = true; pair.lastError = 'Pending sync limit reached';

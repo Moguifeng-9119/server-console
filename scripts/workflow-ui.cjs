@@ -59,7 +59,7 @@ async function main() {
       await localized.goto(`http://127.0.0.1:${server.address().port}`);
       await emitSamples(localized);
       await localized.waitForSelector('.resource-card');
-      assert.equal(await localized.locator('.workbench-heading h1').innerText(), locale.workbench.title);
+      assert.equal(await localized.locator('.workbench-heading h1').innerText(), locale.shell.overview);
       await localized.locator('.sidebar-foot button').last().click();
       const selector = localized.locator('select:has(option[value="ja"])');
       await selector.selectOption('en');
@@ -67,7 +67,7 @@ async function main() {
       await selector.selectOption(language);
       await localized.waitForFunction((code) => localStorage.getItem('sc.lang') === code, language);
       await localized.reload(); await emitSamples(localized); await localized.waitForSelector('.resource-card');
-      assert.equal(await localized.locator('.workbench-heading h1').innerText(), locale.workbench.title);
+      assert.equal(await localized.locator('.workbench-heading h1').innerText(), locale.shell.overview);
       await localized.locator('.nav-files').first().click(); await localized.waitForSelector('.fm-table');
       assert((await localized.locator('.fm-toolbar').innerText()).includes(locale.files.relayBtn));
       pass(language + ' loads, switches, persists after reload and translates files');

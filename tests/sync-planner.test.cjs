@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
+import { Readable, Writable } from 'node:stream';
+import { TransferManager } from '../electron/transfer.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import { SyncPlanner, safeRelative } from '../electron/sync-planner.cjs';
@@ -41,6 +43,55 @@ function fixture(options = {}) {
 }
 
 describe('previewed synchronization', () => {
+  it.each(['upload', 'download'])('preserves %s metadata through the real queue and a restart', async (direction) => {
+    const f = fixture();
+    if (direction === 'upload') f.writeLocal('real.txt', 'data');
+    else f.writeRemote('real.txt', 'data');
+    const sftp = await f.connection.sftp();
+    sftp.stat = sftp.lstat;
+    sftp.createReadStream = (file) => Readable.from([Buffer.from(f.remote.get(file).contents)]);
+    sftp.createWriteStream = (file) => new Writable({ write(chunk, _encoding, cb) {
+      f.remote.set(file, { type: 'file', size: chunk.length, contents: chunk.toString(), mtime: Math.floor(Date.now() / 1000) * 1000 });
+      cb();
+    } });
+    sftp.rename = (src, dst, cb) => { f.remote.set(dst, f.remote.get(src)); f.remote.delete(src); cb(); };
+    f.connection.statRemote = async (file) => f.remote.get(file);
+    const options = { getConn: async () => f.connection, storeFile: path.join(f.localDir, '..', 'queue.json') };
+    const queue = new TransferManager(options);
+    f.planner.transfers = queue;
+    const finished = new Promise((resolve) => queue.onUpdate((task) => {
+      if (['done', 'error'].includes(task.status)) resolve(task);
+    }));
+    const preview = await f.planner.preview(f.request({ direction }));
+    await f.planner.apply(preview.id);
+    const result = await finished;
+    expect(result.error).toBe('');
+    expect(result.completedDestination.size).toBe(4);
+    expect(await queue.flush()).toBe(true);
+    f.planner.transfers = new TransferManager(options);
+    await f.planner.tick();
+    expect(f.planner.list()[0]).toMatchObject({ status: 'done' });
+    expect((await f.planner.preview(f.request({ direction }))).changes).toEqual([]);
+    expect(fs.readFileSync(path.join(f.localDir, 'real.txt'), 'utf8')).toBe('data');
+    expect(f.remote.get('/sync/real.txt').contents).toBe('data');
+  });
+
+  it.each(['upload', 'download'])('refuses to delete a same-size file changed one second after %s preview', async (direction) => {
+    const f = fixture();
+    if (direction === 'upload') { f.writeLocal('new'); f.writeRemote('extra'); }
+    else { f.writeRemote('new'); f.writeLocal('extra'); }
+    const plan = await f.planner.preview(f.request({ direction, deleteExtraneous: true }));
+    await f.planner.apply(plan.id);
+    f.complete();
+    if (direction === 'upload') f.remote.get('/sync/extra').mtime += 1000;
+    else {
+      const file = path.join(f.localDir, 'extra'), time = new Date(fs.statSync(file).mtimeMs + 1000);
+      fs.utimesSync(file, time, time);
+    }
+    await f.planner.tick();
+    expect(f.planner.list()[0].error).toMatch(/deletion target changed/);
+    expect(direction === 'upload' ? f.remote.has('/sync/extra') : fs.existsSync(path.join(f.localDir, 'extra'))).toBe(true);
+  });
   it('excludes ignored subtrees from copies and deletions and rejects unsafe names', async () => {
     const f = fixture(); f.writeLocal('code.py'); f.writeLocal('cache/skip.bin'); f.writeRemote('cache/old.bin');
     f.remote.set('/sync/cache', { type: 'dir', size: 0, mtime: Date.now() });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeftRight,
@@ -7,12 +7,11 @@ import {
   ChevronDown,
   ChevronRight,
   Hourglass,
-  Maximize2,
-  Minimize2,
-  X,
+  ArrowUpDown,
+  Search,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+import { Drawer } from './Drawer';
 import { api } from '../api';
 import { useTransfers } from '../transfers';
 import { useTranslation } from 'react-i18next';
@@ -94,6 +93,7 @@ function TaskRow({ t, tf, picked, togglePick }: {
       <div className="td-task-head">
         <input
           className="td-pick"
+          disabled={t.status === 'done' || t.status === 'canceled'}
           type="checkbox"
           checked={picked.has(t.id)}
           onChange={() => togglePick(t.id)}
@@ -210,12 +210,18 @@ function TaskRow({ t, tf, picked, togglePick }: {
 type KindFilter = 'all' | TransferKind;
 type StatusFilter = 'all' | 'active' | 'done' | 'error';
 
+function matchesStatus(item: TransferItem, filter: StatusFilter) {
+  if (filter === 'active') return ['running', 'queued', 'paused'].includes(item.status);
+  if (filter === 'done') return ['done', 'canceled'].includes(item.status);
+  return filter === 'all' || item.status === 'error';
+}
+
 export function TransferDrawer() {
   const tf = useTransfers();
   const { t } = useTranslation();
   const tt = t;
   const [open, setOpen] = useState(false);
-  const [full, setFull] = useState(false);
+  const [query, setQuery] = useState('');
   const [kind, setKind] = useState<KindFilter>('all');
   const [st, setSt] = useState<StatusFilter>('all');
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -238,9 +244,8 @@ export function TransferDrawer() {
     return () => window.removeEventListener('sc:show-transfers', show);
   }, []);
 
-  const ref = useRef<HTMLElement>(null);
-  useDialogFocus(open, ref, () => { if (tf.runningCount === 0) setOpen(false); });
-
+  const resetSelection = () => { setPicked(new Set()); setRenderCap(200); };
+  const close = () => { setOpen(false); resetSelection(); setQuery(''); };
   const togglePick = (id: string) =>
     setPicked((prev) => {
       const next = new Set(prev);
@@ -249,15 +254,13 @@ export function TransferDrawer() {
       return next;
     });
 
-  const filtered = useMemo(() => {
-    return tf.items.filter((t) => {
-      if (kind !== 'all' && t.kind !== kind) return false;
-      if (st === 'active') return ['running', 'queued', 'paused'].includes(t.status);
-      if (st === 'done') return ['done', 'canceled'].includes(t.status);
-      if (st === 'error') return t.status === 'error';
-      return true;
-    });
-  }, [tf.items, kind, st]);
+  const scoped = useMemo(() => {
+    if (!open) return [];
+    const text = query.trim().toLocaleLowerCase();
+    return tf.items.filter((item) => (kind === 'all' || item.kind === kind)
+      && (!text || [item.name, item.serverName, item.peerName, item.srcPath, item.dstPath].join(' ').toLocaleLowerCase().includes(text)));
+  }, [open, tf.items, kind, query]);
+  const filtered = useMemo(() => scoped.filter((item) => matchesStatus(item, st)), [scoped, st]);
 
   const activeList = useMemo(
     () => filtered.filter((t) => !['done', 'canceled'].includes(t.status)),
@@ -278,6 +281,7 @@ export function TransferDrawer() {
   const overall = active.length ? Math.round(active.reduce((a, t) => a + pctOf(t), 0) / active.length) : 0;
 
   if (!open) return null;
+  const selected = activeList.slice(0, renderCap).filter((item) => picked.has(item.id)).map((item) => item.id);
 
   const kindTabs: Array<[KindFilter, string]> = [
     ['all', tt('transfer.all')],
@@ -286,31 +290,26 @@ export function TransferDrawer() {
     ['relay', tt('transfer.relay')],
   ];
   const stTabs: Array<[StatusFilter, string, number]> = [
-    ['all', tt('transfer.all'), tf.items.length],
-    ['active', tt('transfer.active'), tf.runningCount + tf.queuedCount],
-    ['done', tt('transfer.doneFilter'), tf.doneCount],
-    ['error', tt('transfer.errorFilter'), tf.errorCount],
+    ['all', tt('transfer.all'), scoped.length],
+    ['active', tt('transfer.active'), scoped.filter((item) => matchesStatus(item, 'active')).length],
+    ['done', tt('transfer.doneFilter'), scoped.filter((item) => matchesStatus(item, 'done')).length],
+    ['error', tt('transfer.errorFilter'), scoped.filter((item) => matchesStatus(item, 'error')).length],
   ];
 
   return (
-    <div className="td-root" onMouseDown={(e) => { if (e.target === e.currentTarget && tf.runningCount === 0) setOpen(false); }}>
-      <aside ref={ref} role="dialog" aria-modal="true" aria-label={tt('transfer.center')} tabIndex={-1} className={`td-drawer ${full ? 'full' : ''}`}>
-        <header className="td-header">
-          <div className="td-title">
-            <h2>{tt('transfer.center')}</h2>
-            {tf.runningCount > 0 && <span className="td-live"><i className="td-live-dot" />{tt('transfer.live', { n: tf.runningCount, p: overall })}</span>}
-          </div>
-          <div className="td-head-speed num">
-            <span className="up"><ArrowUp size={12} strokeWidth={2.2} /> {formatSpeed(upSpeed) || '0 B/s'}</span>
-            <span className="down"><ArrowDown size={12} strokeWidth={2.2} /> {formatSpeed(downSpeed) || '0 B/s'}</span>
-            <span className="relay"><ArrowLeftRight size={12} strokeWidth={2.2} /> {formatSpeed(relaySpeed) || '0 B/s'}</span>
-          </div>
-          <div className="td-head-btns">
-            <button className="btn icon-btn" title={full ? tt('transfer.restore') : tt('transfer.fullscreen')} onClick={() => setFull((v) => !v)}>{full ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
-            <button className="btn icon-btn" title={tt('transfer.close')} onClick={() => setOpen(false)}><X size={13} /></button>
-          </div>
-        </header>
-
+    <Drawer id="transfer" title={tt('transfer.center')} icon={ArrowUpDown} onClose={close} tools={
+      <div className="sheet-tools">
+        <label className="sheet-search"><Search size={15} /><input type="search" value={query} aria-label={tt('shell.filterTransfer')} placeholder={tt('shell.filterTransfer')}
+          onChange={(event) => { setQuery(event.target.value); resetSelection(); }} /></label>
+        {tf.runningCount > 0 && <span className="td-live"><i className="td-live-dot" />{tt('transfer.live', { n: tf.runningCount, p: overall })}</span>}
+        <div className="td-head-speed num">
+          <span className="up" title={tt('transfer.upload')}><ArrowUp size={13} /> {formatSpeed(upSpeed) || '0 B/s'}</span>
+          <span className="down" title={tt('transfer.download')}><ArrowDown size={13} /> {formatSpeed(downSpeed) || '0 B/s'}</span>
+          <span className="relay" title={tt('transfer.relay')}><ArrowLeftRight size={13} /> {formatSpeed(relaySpeed) || '0 B/s'}</span>
+        </div>
+      </div>
+    }>
+        {tf.actionError && <div className="inline-status" role="alert">{tf.actionError}</div>}
         {active.length > 0 && (
           <div className="td-overall"><i style={{ width: `${overall}%` }} /></div>
         )}
@@ -318,21 +317,21 @@ export function TransferDrawer() {
         <div className="td-toolbar">
           <div className="td-seg">
             {kindTabs.map(([k, label]) => (
-              <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{label}</button>
+              <button key={k} aria-pressed={kind === k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); resetSelection(); }}>{label}</button>
             ))}
           </div>
           <div className="td-seg slim">
             {stTabs.map(([s, label, n]) => (
-              <button key={s} className={st === s ? 'on' : ''} onClick={() => setSt(s)}>{label} {n}</button>
+              <button key={s} aria-pressed={st === s} className={st === s ? 'on' : ''} onClick={() => { setSt(s); resetSelection(); }}>{label} {n}</button>
             ))}
           </div>
           <span className="td-spacer" />
           <button className="btn mini" onClick={tf.pauseAll}>{tt('transfer.pauseAll')}</button>
           <button className="btn mini primary" onClick={tf.resumeAll}>{tt('transfer.resumeAll')}</button>
           {tf.errorCount > 0 && <button className="btn mini warn" onClick={tf.retryFailed}>{tt('transfer.retryFailed')}</button>}
-          {picked.size > 0 && (
-            <button className="btn mini danger" onClick={() => { tf.cancelMany([...picked]); setPicked(new Set()); }}>
-              {tt('transfer.cancelSelected', {n: picked.size})}
+          {selected.length > 0 && (
+            <button className="btn mini danger" onClick={() => { tf.cancelMany(selected); setPicked(new Set()); }}>
+              {tt('transfer.cancelSelected', {n: selected.length})}
             </button>
           )}
           <button className="btn mini" onClick={tf.clearFinished}>{tt('transfer.clearFinished')}</button>
@@ -357,7 +356,7 @@ export function TransferDrawer() {
             {tt('transfer.limit')}
             <input
               className="mini num"
-              style={{ width: 52, marginLeft: 4 }}
+              style={{ width: '8em', marginLeft: 4 }}
               type="number"
               min={0}
               value={tf.limitMB || ''}
@@ -391,7 +390,6 @@ export function TransferDrawer() {
             </button>
           )}
         </div>
-      </aside>
-    </div>
+    </Drawer>
   );
 }

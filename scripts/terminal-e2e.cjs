@@ -123,6 +123,18 @@ async function main() {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__scTerm?.dump().split(/\r?\n/).some((line) => line.trim() === 'sc-e2e-marker'), undefined, {timeout: 30000});
     pass('typed command executes and returns computed output');
+    const renamed = await page.evaluate(async () => {
+      const saved = (await window.api.listServers()).find((server) => server.name === 'e2e-test');
+      const previous = await window.api.terminalList();
+      const edited = await window.api.updateServer({ id: saved.id, name: 'e2e-renamed', group: 'lab' });
+      const tested = await window.api.testServer({ id: saved.id, password: '' });
+      await window.api.updateServer({ id: saved.id, name: 'e2e-test', group: '' });
+      return { previous, current: await window.api.terminalList(), tested, edited };
+    });
+    assert(renamed.edited.ok && renamed.tested.ok, JSON.stringify(renamed));
+    assert.deepEqual(renamed.current, renamed.previous);
+    assert(renamed.previous.length > 0);
+    pass('renaming and retesting a saved endpoint preserves the active shell');
     fs.writeFileSync(path.join(artifacts, 'terminal.txt'), await dump());
     await page.screenshot({path: path.join(artifacts, 'terminal.png')});
     await page.getByRole('button', {name: /^进程（/}).click();

@@ -38,7 +38,11 @@ export function parseTrainingLines(lines: string[], observedAt: number): ParsedT
             if (/^[a-z][a-z0-9_./-]{0,79}$/.test(name) && !/^(?:time|timestamp|timestamp_ms|pid|rank|local_rank|world_size|gpu|gpu_index)$/.test(name) && !/password|secret|credential|api.?key|access.?key|private.?key|(?:^|_)token$/.test(name)) metrics[name] = value;
           }
           const timestamp = row.timestamp ?? (typeof row.time === 'number' && row.time < 1000000000 ? undefined : row.time);
-          const parsedAt = typeof timestamp === 'string' ? Date.parse(timestamp) : typeof timestamp === 'number' && Number.isFinite(timestamp) ? timestamp < 100000000000 ? timestamp * 1000 : timestamp : NaN;
+          const millis = row.timestamp_ms;
+          const parsedAt = typeof millis === 'number' || typeof millis === 'string' && /^\d{1,16}$/.test(millis)
+            ? Number(millis)
+            : typeof timestamp === 'string' ? Date.parse(timestamp)
+              : typeof timestamp === 'number' && Number.isFinite(timestamp) ? timestamp < 100000000000 ? timestamp * 1000 : timestamp : NaN;
           if (Number.isFinite(parsedAt) && parsedAt >= 0 && parsedAt <= observedAt + 60000) at = Math.trunc(parsedAt);
         }
       } catch { /* Incomplete/invalid JSONL records are not observations. */ }

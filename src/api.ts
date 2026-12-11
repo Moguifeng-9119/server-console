@@ -74,7 +74,7 @@ interface Api {
 
   setAppSettings: (o: { closeAction?: 'ask' | 'minimize' | 'exit' }) => Promise<boolean>;
     getAppSettings: () => Promise<{ closeAction: 'ask' | 'minimize' | 'exit'; language?: string; updateAutoInstall?: boolean; updateSupported?: boolean; statusPage?: StatusPageInfo }>;
-  setStatusPage: (enabled: boolean) => Promise<IpcResult<StatusPageInfo>>;
+  setStatusPage: (enabled: boolean) => Promise<StatusPageInfo>;
   getUpdateStatus: () => Promise<UpdateStatus>;
   setUpdateAutoInstall: (on: boolean) => Promise<boolean>;
   updateDownload: () => Promise<boolean>;
@@ -102,7 +102,7 @@ interface Api {
   historyQuery: (query: HistoryQuery) => Promise<HistoryResult>;
   onHistoryError: (cb: (data: { error: string }) => void) => () => void;
   onSnapshot: (cb: (s: SnapshotPayload) => void) => () => void;
-    onStatus: (cb: (s: { id: string; status: string; error: string; lane?: string }) => void) => () => void;
+    onStatus: (cb: (s: { id: string; status: string; error: string; lane?: string; laneHealth?: Record<string, { healthy: boolean }>; gpuProcessesAvailable?: boolean }) => void) => () => void;
 
   // 本机对话框
   dlgOpenFiles: () => Promise<string[]>;

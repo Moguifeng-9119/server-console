@@ -215,7 +215,7 @@
     "notifyDone": "Notification de fin",
     "notifyFail": "Notification d’erreur",
     "sound": "Son d’erreur",
-    "pinned": "Épinglé pendant le transfert",
+    "pinned": "Les transferts continuent en arrière-plan",
     "method": "Méthode",
     "recentFiles": "Fichiers récents ({{done}}{{sep}}{{total}})",
     "recentFilesFilter": "Filtrer les fichiers récents de cette tâche…",
@@ -449,7 +449,7 @@
   },
   "ki": {
     "hint": "Le serveur exige une authentification interactive (p. ex. un jeton 2FA/MFA).",
-    "cancelFallback": "Annuler (retour au mot de passe)",
+    "cancelFallback": "Annuler",
     "submit": "Soumettre"
   },
   "history": {
@@ -555,7 +555,7 @@
     "adding": "Queuing...",
     "cancel": "Annuler",
     "syncMode": "Passer les fichiers cibles existants (mode sync)",
-    "syncModeTitle": "Uniquement rsync direct ; ignoré pour le relais SFTP",
+    "syncModeTitle": "Conserver les fichiers existants lors des transferts directs et SFTP",
     "queuedToast": "Relay filed: → {{dst}}",
     "queuedDetail": "{{n}} articles → {{dir}}",
     "relayFail": "Relay failed",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "Mise à jour de ServerConsole disponible",
     "updateAvailableBody": "La version {{version}} est prête à être installée. Ouvrez Réglages → Mises à jour.",
     "updateDownloadedTitle": "Mise à jour téléchargée",
-    "updateDownloadedBody": "La mise à jour s’installe automatiquement à la fermeture de l’application."
+    "updateDownloadedBody": "La mise à jour s’installe automatiquement à la fermeture de l’application.",
+    "serverInUse": "Arrêtez les tâches, le suivi des journaux, la synchronisation, les transferts ou les redirections de port avant de modifier ou supprimer ce serveur."
   },
   "monitor": {
     "title": "Historique de surveillance",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "Supprimer cette exécution et ses métriques locales ? Les fichiers et tâches distants sont conservés.",
     "cleanupPending": "Exécution supprimée. Le suivi sera synchronisé au rétablissement du stockage local.",
-    "workspaceUnavailable": "Cet espace de travail est indisponible ou appartient à un autre serveur."
+    "workspaceUnavailable": "Cet espace de travail est indisponible ou appartient à un autre serveur.",
+    "compare": "Comparer les exécutions",
+    "closeComparison": "Fermer la comparaison",
+    "compareNote": "Comparez jusqu’à huit exécutions. Le temps indique les secondes depuis chaque démarrage. Les données manquantes restent indisponibles.",
+    "compareMetric": "Métrique comparée",
+    "compareAxis": "Axe de comparaison",
+    "elapsed": "Secondes écoulées",
+    "finalMetric": "Métrique finale (exécutions terminées)",
+    "metricMaximum": "Valeur maximale",
+    "applyFilter": "Appliquer le filtre",
+    "clearFilter": "Effacer le filtre",
+    "clearSelection": "Effacer la sélection",
+    "selectionNote": "Sélectionnez jusqu’à huit des 500 derniers résultats.",
+    "selectComparison": "Comparer {{name}}",
+    "checkLaunch": "Vérifier le dernier lancement",
+    "metricMinimum": "Valeur finale minimale"
+  },
+  "shell": {
+    "sidebar": "Afficher ou masquer la barre latérale",
+    "width": "Redimensionner le panneau",
+    "lessGlass": "Réduire la transparence",
+    "overview": "Ressources GPU",
+    "filterTransfer": "Rechercher un fichier, un chemin ou un serveur",
+    "filterAlert": "Rechercher un serveur ou un type d’alerte",
+    "pending": "En cours…",
+    "saveFirst": "Enregistrez avant le test",
+    "installNow": "Redémarrer et installer",
+    "unavailable": "Indisponible",
+    "failed": "Échec de l’action. Réessayez.",
+    "filter": "Filtres",
+    "noOwners": "Aucun processus"
   }
 }

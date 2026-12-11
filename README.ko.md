@@ -7,9 +7,20 @@
 [다운로드](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![서버별 GPU 리소스 개요](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>사용 방법 보기</summary>
+
+![사용 방법 보기](assets/demo/workflow.gif)
+
+</details>
 
 ## 0.19.0 변경 사항
+
+- 단계 또는 경과 시간에 따라 최대 8개의 실행을 비교합니다. 마우스나 키보드로 반투명 설정, 알림, 전송 패널의 너비를 조절합니다.
 
 - 훈련 Run은 명령, 매개변수, 종료 코드, JSONL/텍스트 지표, 곡선과 진단 근거를 저장합니다. 홈에서 리소스와 실험 보기를 전환할 수 있습니다. 훈련 지표는 30일 후 자동 정리됩니다.
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## 검증 범위
 
-최신 기록에서 명령, 결과와 미검증 항목을 확인하세요. 실제 Linux 2대에서 GPU 스트림, 3계층 수집, 자원 카운터, 종료 코드 7의 전용 작업을 확인했습니다. 대규모 환경, 100GB 전송, Slurm/MIG, 모든 설치 프로그램을 검증한 것은 아닙니다.
+검증 기록에는 실제 SSH 연결, 데스크톱 패키지 및 모의 호스트 10대의 테스트 결과와 장비 및 검증 범위가 나와 있습니다.
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 언어와 가이드
 
-앱과 README는 10개 언어를 제공합니다. 기계 보조 번역은 원어민 검토가 필요합니다. 원격 출력은 원문을 유지하며 아래 이미지는 이전 버전의 모의 화면입니다.
+앱과 README는 10개 언어를 제공합니다. 기계 보조 번역은 원어민 검토가 필요합니다. 원격 출력은 원문을 유지합니다. 스크린샷과 데모는 밝은 테마에서 모의 데이터를 표시합니다.
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[실험](assets/screenshots/experiments.png) · [모니터링 기록](assets/screenshots/history.png) · [설정](assets/screenshots/settings-en.png) · [모든 스크린샷](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

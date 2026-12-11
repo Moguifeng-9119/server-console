@@ -7,9 +7,20 @@
 [Descargar](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![Recursos GPU de varios servidores](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>Ver demostración</summary>
+
+![Ver demostración](assets/demo/workflow.gif)
+
+</details>
 
 ## Novedades de 0.19.0
+
+- Compara hasta ocho ejecuciones por paso o tiempo transcurrido. Ajusta con el ratón o el teclado el ancho de los paneles translúcidos de ajustes, alertas y transferencias.
 
 - Las ejecuciones de entrenamiento conservan comandos, parámetros, códigos de salida, métricas JSONL/texto, curvas y evidencias de diagnóstico. Alterna Recursos y Experimentos en Inicio; las métricas caducan a los 30 días.
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## Validación y alcance
 
-El registro actual recoge comandos, resultados y pruebas pendientes. Dos servidores Linux reales verificaron flujo GPU, tres niveles, contadores y una tarea propia con salida 7. No acredita flotas, transferencias de 100GB, Slurm/MIG reales ni todos los instaladores.
+El registro de validación detalla las pruebas SSH reales, los paquetes de escritorio y la simulación de diez servidores, con el equipo utilizado y los límites de las pruebas.
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Idiomas y guías
 
-Aplicación y README en diez idiomas. Las traducciones asistidas requieren revisión nativa. La salida remota conserva su idioma. Las imágenes son ejemplos simulados de versiones anteriores.
+La aplicación y el README están disponibles en diez idiomas. Las traducciones asistidas necesitan revisión nativa. La salida remota conserva su idioma. Las capturas y la demostración usan datos simulados y el tema claro.
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[Experimentos](assets/screenshots/experiments.png) · [Historial](assets/screenshots/history.png) · [Ajustes](assets/screenshots/settings-en.png) · [Todas las capturas](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

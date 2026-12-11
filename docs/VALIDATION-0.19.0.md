@@ -1,18 +1,28 @@
 # ServerConsole v0.19.0 validation ledger
 
-Date: 2026-10-31 (Asia/Shanghai)
+Date: 2026-12-12 (Asia/Shanghai)
 
 | Check | Result / scope |
 | --- | --- |
-| Unit/integration tests | 51 files / 393 tests passed on Windows |
+| Unit/integration tests | 58 files / 441 tests passed on Windows |
 | ESLint, TypeScript, production build | Passed |
-| Research renderer | 17 checks passed: lazy loading, curves, correct metric CSV, stable chart instances, launch validation, independent runs, evidence, deletion, workspace defaults, delayed user edits and ten languages at 900px |
-| Existing renderer regressions | 22 UI smoke, 19 workbench, eight monitoring, seven navigation and six language initialization/failure checks passed |
+| Research renderer | 19 checks passed including comparison, lazy loading, curves, correct metric CSV, stable chart instances, launch validation, independent runs, evidence, deletion, workspace defaults, delayed user edits and ten languages at 900px |
+| Existing renderer regressions | 22 interface, 23 workflow, 19 workbench, 19 integration, 5 desktop, 8 monitoring, 9 navigation, 6 language and 60 layout checks passed |
 | SSH/SFTP smoke | Two authenticated loopback fixtures passed collection, file/directory transfer, relay and failure paths |
-| Native Windows package | NSIS installer and blockmap built; 23 terminal, 36 window/language/scale and 15 packaged IPC checks passed against the final source-matching executable |
-| Real SSH task-to-run chain | Trusted aliases 1docker and 2docker passed; each owned task exited 7, persisted loss values 0.5 / 0.3 / null and synthetic NaN/OOM evidence, then removed its exact remote task directory |
+| Native Windows package | Local NSIS build with optional native rebuild disabled, 24 terminal, 36 window/language/scale and 15 packaged IPC checks passed against the final source-matching executable |
+| Real SSH task-to-run chain | One trusted server passed. The owned task exited 7, persisted loss values 0.5 / 0.3 / null and synthetic NaN/OOM evidence, then removed its exact directory. A second host closed the connection before SSH negotiation |
 | Cross-platform source/package workflows | Pending this release commit; update this ledger with successful workflow IDs before publishing |
 | Signing | Windows unsigned; macOS unsigned/unnotarized with manual updating |
+
+## Native desktop load
+
+Windows x64, Ryzen 9 8945HX (32 logical processors), 31 GiB memory, 1382 × 878
+window at 250% scale. Ten loopback SSH hosts each streamed eight simulated
+GPUs at 200 ms and supplied 200 process records. Two concurrent SFTP uploads
+of 12 MiB each were verified by SHA-256. After warming all ten views, each of
+60 timed switches required a matching server, model and eight gauges, followed
+by two animation frames. P95 was 47 ms, maximum 50.2 ms and main-process event
+loop P99 24.13 ms. This measures cached rendering and local SSH transport.
 
 ## Failure and recovery coverage
 
@@ -49,13 +59,20 @@ npm run typecheck
 npm test
 npm run smoke
 npm run build
+node scripts/gen-readmes.cjs
+npm run test:ui
+npm run test:desktop
+npm run test:workflow
 npm run test:research
+node scripts/ui-finalize-regressions.cjs
+npm run test:layout
 node scripts/workbench-v18-ui.cjs
 npm run test:monitor
 npm run test:navigation
 npm run test:language-ui
 npm run dist:win:nsis
 node scripts/native-ci.cjs
+npm run benchmark:desktop
 ```
 
 `native-ci` uses the unpacked application and isolated user data. Installer

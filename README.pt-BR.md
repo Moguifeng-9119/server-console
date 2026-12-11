@@ -7,9 +7,20 @@
 [Baixar](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![Recursos de GPU dos servidores](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>Ver demonstração</summary>
+
+![Ver demonstração](assets/demo/workflow.gif)
+
+</details>
 
 ## Novidades da 0.19.0
+
+- Compare até oito execuções por etapa ou tempo decorrido. Ajuste com o mouse ou teclado a largura dos painéis translúcidos de configurações, alertas e transferências.
 
 - As execuções de treinamento guardam comandos, parâmetros, códigos de saída, métricas JSONL/texto, curvas e evidências de diagnóstico. Alterne Recursos e Experimentos na página inicial; as métricas expiram após 30 dias.
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## Validação e alcance
 
-O registro atual contém comandos, resultados e verificações pendentes. Dois hosts Linux reais verificaram fluxo GPU, três camadas, contadores e tarefa própria com saída 7. Isso não valida frotas, transferências de 100GB, Slurm/MIG reais ou todos os instaladores.
+O registro de validação detalha testes reais de SSH, pacotes de desktop e uma simulação de dez servidores, incluindo o equipamento e o escopo.
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Idiomas e guias
 
-Aplicativo e README em dez idiomas. Traduções assistidas precisam de revisão nativa. Saídas remotas mantêm o idioma. As imagens mostram simulações de versões antigas.
+O aplicativo e o README estão disponíveis em dez idiomas. As traduções assistidas precisam de revisão nativa. As saídas remotas mantêm o idioma original. As capturas e a demonstração usam dados simulados no tema claro.
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[Experimentos](assets/screenshots/experiments.png) · [Histórico](assets/screenshots/history.png) · [Configurações](assets/screenshots/settings-en.png) · [Todas as capturas](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

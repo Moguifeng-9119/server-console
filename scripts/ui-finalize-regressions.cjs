@@ -15,6 +15,7 @@ function installRegressionFixture() {
     const id = request.serverId;
     switch (request.operation) {
       case 'system': return { at: Date.now(), platform: 'linux', filesystems: [{ mount: '/fixture-' + id, available: 1024, percent: 10 }], inodes: [], disks: [], networks: [], capabilities: { ratesReady: true } };
+      case 'envList': case 'logList': case 'workspaceList': case 'usageReport': return [];
       case 'taskList': return tasks(id);
       case 'watchList': return [{ id: 'watch-' + id, serverId: id, minFreeGiB: 40, durationSeconds: 30, enabled: true }];
       case 'ruleList': return [{ id: 'rule-' + id, serverId: id, name: 'Rule ' + id, metric: 'temperature', threshold: 85, durationSeconds: 30 }];
@@ -76,10 +77,12 @@ async function main() {
     const executablePath = [process.env.SC_BROWSER_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((candidate) => candidate && fs.existsSync(candidate));
     browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(7500);
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(installFixture); await page.addInitScript(installRegressionFixture);
     await page.goto(`http://127.0.0.1:${server.address().port}`); await emitSamples(page);
     const open = async (serverId = 'fake1', pid) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('sc:workbench', { detail })), { serverId, pid });
+    await page.waitForSelector('.nav-server');
     await open(); await page.getByText('/fixture-fake1', { exact: true }).waitFor(); pass('system tools render scoped storage');
     await page.getByRole('button', { name: 'Tasks', exact: true }).click(); await page.getByText('Task fake1', { exact: false }).first().waitFor();
     await page.evaluate(() => { window.__regression.holds['taskList:fake2'] = true; });
@@ -155,13 +158,19 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('.workcenter-form input[type=number]')?.value === '12345'); pass('process action opens work center detail for the correct PID');
     await page.locator('.nav-server').nth(1).click();
     await page.locator('.tabs').getByRole('button', { name: /Terminal/ }).click(); await page.waitForSelector('.term-chip-select');
-    await page.getByLabel('Terminal layout', { exact: true }).selectOption('columns'); await page.waitForFunction(() => document.querySelectorAll('.terminal-split.columns .term-pane').length === 2);
-    await page.getByTitle('Rename', { exact: true }).first().click(); await page.getByLabel('Rename', { exact: true }).fill('Fixture session'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('button', { name: 'Fixture session', exact: true }).waitFor();
-    const search = page.getByLabel('Search terminal output', { exact: true }).first(); await search.fill('SIMULATED'); await search.press('Enter');
+    await page.locator('.term-chip.add:visible').click();
+    await page.locator('.term-chip-select:visible').nth(1).waitFor();
+    await page.getByRole('button', { name: 'Columns', exact: true }).click();
+    await page.locator('.terminal-split.columns .term-host:visible').nth(1).waitFor();
+    await page.getByTitle('Rename', { exact: true }).first().click(); await page.getByRole('textbox', { name: 'Rename', exact: true }).fill('Fixture session'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('button', { name: 'Fixture session', exact: true }).waitFor();
+    await page.locator('.term-host:visible .xterm-screen').first().click();
+    await page.keyboard.press('Control+f');
+    const search = page.getByLabel('Search in terminal…', { exact: true }).first(); await search.fill('SIMULATED'); await search.press('Enter');
     assert.equal(await search.inputValue(), 'SIMULATED'); pass('terminal split, rename and output search remain usable');
     assert.deepEqual(errors, []); pass('new workflow pages have no uncaught renderer errors');
     await page.screenshot({ path: path.join(out, 'terminal-split.png') });
     fs.writeFileSync(path.join(out, 'checks.json'), JSON.stringify({ at: new Date().toISOString(), scope: 'production renderer with explicitly simulated IPC', checks, errors }, null, 2));
-  } finally { if (browser) await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+  } catch (error) { console.error(errors.slice(0, 2)); throw error; }
+  finally { if (browser) await browser.close(); await new Promise((resolve) => server.close(resolve)); }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

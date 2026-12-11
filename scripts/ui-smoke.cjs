@@ -125,7 +125,7 @@ async function main() {
     await settings.click();
     await page.locator('.settings-drawer select').first().selectOption('en');
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('h1').textContent(), 'Find a GPU. Start your work.');
+    assert.equal(await page.locator('h1').textContent(), 'GPU resources');
     assert(!/[\u4e00-\u9fff]/.test(await page.locator('.content').innerText())); pass('English resource workbench has translated business labels');
     await page.screenshot({path: path.join(artifacts, 'workbench-en.png')});
     await settings.click();

@@ -8,6 +8,7 @@ import { ready } from './i18n';
 import './styles.css';
 import './workbench.css';
 import './window-layout.css';
+import './shell.css';
 
 void ready.then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>

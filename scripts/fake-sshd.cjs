@@ -252,7 +252,7 @@ function attachSftp(sftpStream, rootDir) {
   });
 }
 
-function attachSession(client, rootDir, onWindowChange) {
+function attachSession(client, rootDir, onWindowChange, onExec, allowShell) {
   client.on('session', (accept) => {
     const session = accept();
     // 客户端请求 PTY（xterm 终端必须），直接接受
@@ -265,7 +265,8 @@ function attachSession(client, rootDir, onWindowChange) {
       if (accept) accept();
     });
     // 真实 shell（终端 e2e 测试用）：把 ssh 流接到本机 shell 子进程
-    session.on('shell', (acceptShell) => {
+    session.on('shell', (acceptShell, rejectShell) => {
+      if (!allowShell) return rejectShell();
       const stream = acceptShell();
       const { spawn } = require('node:child_process');
       const exe = process.platform === 'win32' ? 'powershell.exe' : (process.env.SHELL || 'bash');
@@ -297,6 +298,7 @@ function attachSession(client, rootDir, onWindowChange) {
     session.on('exec', (acceptExec, _reject, info) => {
       const stream = acceptExec();
       const cmd = info.command;
+      if (onExec?.(cmd, stream)) return;
       if (/nvidia-smi|__PS__/.test(cmd)) stream.write(fakeCollect());
       else stream.write('');
       stream.exit(0);
@@ -307,7 +309,7 @@ function attachSession(client, rootDir, onWindowChange) {
 }
 
 // 起一个假 sshd。port=0 时由系统分配并从返回的 server 上取实际端口。
-function createFakeSshd({ port = PORT, root = SFTP_ROOT, hostKeyBuf, onWindowChange, tcpPorts = [], credentials } = {}) {
+function createFakeSshd({ port = PORT, root = SFTP_ROOT, hostKeyBuf, onWindowChange, tcpPorts = [], credentials, onExec, allowShell = Boolean(credentials) } = {}) {
   const rootDir = path.resolve(root);
   fs.mkdirSync(rootDir, { recursive: true });
   const srv = new Server({ hostKeys: [hostKeyBuf || hostKey()] }, (client) => {
@@ -316,7 +318,7 @@ function createFakeSshd({ port = PORT, root = SFTP_ROOT, hostKeyBuf, onWindowCha
         if (!credentials || (ctx.method === 'password' && ctx.username === credentials.username && ctx.password === credentials.password)) ctx.accept();
         else ctx.reject(['password']);
       })
-      .on('ready', () => attachSession(client, rootDir, onWindowChange))
+      .on('ready', () => attachSession(client, rootDir, onWindowChange, onExec, allowShell))
       .on('tcpip', (accept, reject, info) => {
         if (info.destIP !== '127.0.0.1' || !tcpPorts.includes(info.destPort)) { reject(); return; }
         let stream;
@@ -340,7 +342,8 @@ function createFakeSshd({ port = PORT, root = SFTP_ROOT, hostKeyBuf, onWindowCha
 
 module.exports = { createFakeSshd, fakeCollect };
 
-// 直接运行：CLI 模式（根目录为当前目录）
+// Standalone mode exposes only an isolated SFTP directory and no local shell.
 if (require.main === module) {
-  createFakeSshd().then(() => console.log(`假 SSH 服务已启动：127.0.0.1:${PORT}（SFTP 根：${SFTP_ROOT}）`));
+  const root = process.env.FAKE_SSH_ROOT ? SFTP_ROOT : fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sc-mock-'));
+  createFakeSshd({ root, allowShell: false }).then(() => console.log(`Mock SSH on 127.0.0.1:${PORT} (SFTP: ${root})`));
 }

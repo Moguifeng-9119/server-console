@@ -8,7 +8,7 @@ class StreamChannel {
     this.connection = connection; this.intervalMs = intervalMs; this.onGpus = onGpus; this.onError = onError;
     this.idleTimeoutMs = idleTimeoutMs; this.maxBufferBytes = maxBufferBytes; this.now = now;
     this.stream = null; this.active = false; this.buffer = ''; this.lastDataAt = 0;
-    this.idleChecker = null; this.generation = 0; this.stderr = ''; this.decoder = new StringDecoder('utf8');
+    this.idleChecker = null; this.cancelOpen = null; this.generation = 0; this.stderr = ''; this.decoder = new StringDecoder('utf8');
   }
   async start() {
     if (this.active) return;
@@ -25,30 +25,51 @@ class StreamChannel {
       this.onError(error instanceof Error ? error : new Error(String(error)));
     };
     try {
-      await this.connection.connect();
-      if (!valid()) return;
-      connectionGeneration = this.connection.generation;
       await new Promise((resolve, reject) => {
-        this.connection.client.exec(cmd, (error, stream) => {
+        const timer = setTimeout(() => {
+          this.cancelOpen = null;
+          reject(new Error('GPU stream open timeout'));
+        }, this.idleTimeoutMs);
+        this.cancelOpen = () => { clearTimeout(timer); resolve(); };
+        const failed = (error) => {
+          clearTimeout(timer);
+          if (valid()) this.cancelOpen = null;
+          reject(error);
+        };
+        Promise.resolve().then(() => this.connection.connect()).then(() => {
+          if (!valid()) return;
+          connectionGeneration = this.connection.generation;
+          this.connection.client.exec(cmd, opened);
+        }).catch(failed);
+        const opened = (error, stream) => {
+          clearTimeout(timer);
+          if (valid()) this.cancelOpen = null;
           if (error) { reject(error); return; }
           if (!valid()) { try { stream.close(); } catch { /* channel already closed */ } resolve(); return; }
+          if (this.connection.generation !== connectionGeneration) {
+            try { stream.close(); } catch { /* channel already closed */ }
+            reject(new Error('GPU stream connection changed'));
+            return;
+          }
+          this.lastDataAt = this.now();
           this.stream = stream;
           stream.on('data', (chunk) => {
             if (!valid()) return;
             if (this.connection.generation !== connectionGeneration) { fail(new Error('GPU stream connection changed')); return; }
             this.buffer += this.decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
             let index;
+            const batch = new Map();
             while ((index = this.buffer.indexOf('\n')) >= 0) {
               if (Buffer.byteLength(this.buffer.slice(0, index)) > this.maxBufferBytes) { fail(new Error('GPU stream line exceeded limit')); return; }
               const line = this.buffer.slice(0, index).trim(); this.buffer = this.buffer.slice(index + 1);
               if (!line) continue;
-              const gpus = parseGpuCsv(line);
-              if (gpus.length) {
-                this.lastDataAt = this.now();
-                try { this.onGpus(gpus); } catch (callbackError) { fail(callbackError); return; }
-              }
+              for (const gpu of parseGpuCsv(line)) batch.set(gpu.uuid, gpu);
             }
-            if (Buffer.byteLength(this.buffer) > this.maxBufferBytes) fail(new Error('GPU stream buffer exceeded limit'));
+            if (Buffer.byteLength(this.buffer) > this.maxBufferBytes) return fail(new Error('GPU stream buffer exceeded limit'));
+            if (batch.size) {
+              this.lastDataAt = this.now();
+              try { this.onGpus([...batch.values()]); } catch (callbackError) { fail(callbackError); }
+            }
           });
           stream.stderr?.on('data', (chunk) => { if (valid()) this.stderr = (this.stderr + chunk.toString()).slice(-4096); });
           stream.on('error', fail);
@@ -62,12 +83,13 @@ class StreamChannel {
           }, Math.min(1000, this.idleTimeoutMs));
           this.idleChecker.unref?.();
           resolve();
-        });
+        };
       });
     } catch (error) { fail(error); }
   }
   stop() {
     this.active = false; this.generation++;
+    this.cancelOpen?.(); this.cancelOpen = null;
     if (this.idleChecker) clearInterval(this.idleChecker);
     this.idleChecker = null;
     const stream = this.stream; this.stream = null;

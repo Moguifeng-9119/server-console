@@ -7,9 +7,20 @@
 [Download](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![GPU resources across servers](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>Watch the workflow</summary>
+
+![Watch the workflow](assets/demo/workflow.gif)
+
+</details>
 
 ## What changes in 0.19.0
+
+- Compare up to eight runs by step or elapsed time. Resize the translucent Settings, Alerts and Transfers drawers with a mouse or keyboard.
 
 - Persistent training Runs connect commands, parameters, exit codes, JSONL/text metrics, curves and diagnostic evidence. Choose Resources or Experiments on the home page; training points expire after 30 days.
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## Validation and scope
 
-See the current validation ledger for exact commands, results and pending checks. Two real Linux SSH hosts exercised GPU streaming, all three sampling lanes, resource counters and an owned task returning exit code 7. These checks do not establish fleet performance, 100 GB transfer performance, real Slurm/MIG availability or every platform installer.
+The validation ledger covers real SSH checks, packaged desktop tests and a ten-host simulation. It lists the exact scope and hardware.
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Languages and guides
 
-The app and README offer ten languages. Machine-assisted translations still need native-speaker review. Remote output retains its original language. Screenshots below are historical simulated examples, not current performance evidence.
+The app and README are available in ten languages. Machine-assisted translations still need native-speaker review. Remote output keeps its original language. Screenshots and the demo use simulated data in the light theme.
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[Experiments](assets/screenshots/experiments.png) · [History](assets/screenshots/history.png) · [Settings](assets/screenshots/settings-en.png) · [All screenshots](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

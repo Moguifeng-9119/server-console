@@ -7,9 +7,20 @@
 [Télécharger](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![Ressources GPU des serveurs](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>Voir la démonstration</summary>
+
+![Voir la démonstration](assets/demo/workflow.gif)
+
+</details>
 
 ## Nouveautés de 0.19.0
+
+- Comparez jusqu’à huit exécutions par étape ou durée. Réglez à la souris ou au clavier la largeur des volets translucides des réglages, alertes et transferts.
 
 - Les exécutions conservent commandes, paramètres, codes de sortie, métriques JSONL/texte, courbes et preuves de diagnostic. Basculez entre Ressources et Expériences sur l’accueil ; les métriques expirent après 30 jours.
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## Validation et portée
 
-Le registre actuel donne commandes, résultats et contrôles en attente. Deux hôtes Linux réels ont testé flux GPU, trois niveaux, compteurs et tâche dédiée sortant avec le code 7. Cela ne valide pas une flotte, les transferts 100Go, Slurm/MIG réels ni tous les installateurs.
+Le bilan de validation détaille les essais SSH réels, les paquets de bureau et une simulation de dix serveurs, avec le matériel et les limites des essais.
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Langues et guides
 
-Application et README en dix langues. Les traductions assistées nécessitent une révision native. Les sorties distantes gardent leur langue. Les images montrent des simulations de versions antérieures.
+L’application et le README sont disponibles en dix langues. Les traductions assistées nécessitent une relecture par des locuteurs natifs. Les sorties distantes gardent leur langue. Les captures et la démonstration utilisent des données simulées avec le thème clair.
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[Expériences](assets/screenshots/experiments.png) · [Historique](assets/screenshots/history.png) · [Réglages](assets/screenshots/settings-en.png) · [Toutes les captures](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

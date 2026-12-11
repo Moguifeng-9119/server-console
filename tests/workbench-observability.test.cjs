@@ -33,7 +33,7 @@ const snapshot = (over = {}) => ({ id: 's1', status: 'online', collectedAt: Date
 describe('log watchers', () => {
   it('rejects invalid patterns and caps the list at 8', async () => {
     const { m } = manager();
-    await expect(m.request({ operation: 'logSave', serverId: 's1', name: 'bad', path: '/a.log', patterns: ['[unclosed'] })).rejects.toThrow(/Invalid pattern/);
+    await expect(m.request({ operation: 'logSave', serverId: 's1', name: 'bad', path: '/a.log', patternMode: 'regex', patterns: ['[unclosed'] })).rejects.toThrow(/Invalid pattern/);
     const saved = await m.request({ operation: 'logSave', serverId: 's1', name: 'train', path: '/a.log', patterns: Array.from({ length: 12 }, (_, i) => 'p' + i) });
     expect(saved.patterns).toHaveLength(8);
     expect(saved.trackLoss).toBe(false);
@@ -58,7 +58,7 @@ describe('log watchers', () => {
     const { m, events } = manager({
       handle: { '__SC_LOG__': () => { polls += 1; const baseline = base.join('\n') + '\n'; const added = 'error: boom\ndone loss=0.25\n'; const content = polls === 1 ? baseline : polls === 2 ? added : ''; const start = polls === 1 ? 0 : Buffer.byteLength(baseline) + (polls > 2 ? Buffer.byteLength(added) : 0); return { stdout: `__SC_LOG__ 8:42 ${Buffer.byteLength(baseline) + (polls > 1 ? Buffer.byteLength(added) : 0)} ${start} ${Buffer.byteLength(content)}\n${Buffer.from(content).toString('base64')}`, stderr: '', code: 0 }; } },
     });
-    await m.request({ operation: 'logSave', serverId: 's1', name: 'train', path: '/a.log', patterns: ['^error', 'loss='], trackLoss: true });
+    await m.request({ operation: 'logSave', serverId: 's1', name: 'train', path: '/a.log', patternMode: 'regex', patterns: ['^error', 'loss='], trackLoss: true });
     const first = await m.request({ operation: 'logPoll', serverId: 's1', id: m.data.logs[0].id });
     expect(first.lastHits).toEqual([]); // 首次 poll 只建基线
     expect(events).toHaveLength(0);

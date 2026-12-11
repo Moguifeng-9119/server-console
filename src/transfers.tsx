@@ -18,6 +18,7 @@ const LS_OPTS = 'sc.tf.opts';
 const LS_LIMIT = 'sc.tf.limit';
 
 interface TransferStore {
+  actionError: string;
   items: TransferItem[];
   runningCount: number;
   pendingCount: number;
@@ -82,6 +83,8 @@ function loadOpts() {
 
 export function TransferProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<TransferItem[]>([]);
+  const [actionError, setActionError] = useState('');
+  const loading = useRef<Map<string, TransferItem> | null>(null);
   const [concurrency, setConcurrencyState] = useState<number>(() => {
     const n = Number(localStorage.getItem(LS_CONC));
     return n >= 1 && n <= 15 ? n : 15;
@@ -117,16 +120,29 @@ export function TransferProvider({ children }: { children: ReactNode }) {
   const getSpeedHistory = useCallback((id: string) => speedHist.current[id] || [], []);
 
   const refresh = useCallback(() => {
-    api?.transferList().then(setItems);
+    if (!api) return;
+    const changes = new Map<string, TransferItem>();
+    loading.current = changes;
+    void api.transferList().then((rows) => {
+      if (loading.current !== changes) return;
+      const merged = new Map(rows.map((item) => [item.id, item]));
+      for (const [id, item] of changes) merged.set(id, item);
+      for (const id of Object.keys(speedHist.current)) {
+        if (!merged.has(id)) { delete speedHist.current[id]; delete histTime.current[id]; delete prevStatus.current[id]; }
+      }
+      setItems([...merged.values()]);
+    }).catch((error) => {
+      if (loading.current === changes) setActionError(String(error?.message || error));
+    }).finally(() => { if (loading.current === changes) loading.current = null; });
   }, []);
 
   useEffect(() => {
     if (!api) return;
-    api.transferList().then(setItems);
     // 启动时把本地保存的并发上限与通知选项同步给主进程
     api.transferConcurrency(concurrency);
     api.transferOptions({ notifyDone: notifyOpts.notifyDone, notifyFail: notifyOpts.notifyFail, limitBytes: limitMB * 1024 * 1024 });
     const off = api.onTransferUpdate((t) => {
+      loading.current?.set(t.id, t);
       pushHist(t.id, t.speed || 0);
       // 任务新进入失败态：轻提示音
       const before = prevStatus.current[t.id];
@@ -140,7 +156,8 @@ export function TransferProvider({ children }: { children: ReactNode }) {
         return next;
       });
     });
-    return off;
+    refresh();
+    return () => { loading.current = null; off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -175,55 +192,27 @@ export function TransferProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const pause = useCallback((id: string) => void api?.transferPause(id), []);
-  const cancel = useCallback((id: string) => void api?.transferCancel(id), []);
-  const resume = useCallback((id: string) => void api?.transferResume(id), []);
-  const retry = useCallback((id: string) => void api?.transferRetry(id), []);
-  const remove = useCallback(
-    (id: string) => {
-      void api?.transferRemove(id).then(refresh).catch(() => refresh());
-    },
-    [refresh],
-  );
-  const clearFinished = useCallback(() => {
-    void api?.transferClear().then(refresh).catch(() => refresh());
+  const action = useCallback((promise?: Promise<unknown>, reload = false) => {
+    if (!promise) { setActionError(i18n.t('state.desktopOnly')); return; }
+    setActionError('');
+    void promise.then((result) => {
+      if (result === false || (typeof result === 'object' && result && 'ok' in result && !result.ok)) {
+        throw new Error(i18n.t('shell.failed'));
+      }
+      if (reload) refresh();
+    }).catch((error) => { setActionError(String(error?.message || error)); refresh(); });
   }, [refresh]);
-
-  const pauseAll = useCallback(() => {
-    api?.transferPauseAll();
-    setTimeout(refresh, 150);
-  }, [refresh]);
-  const resumeAll = useCallback(() => {
-    api?.transferResumeAll();
-    setTimeout(refresh, 150);
-  }, [refresh]);
-  const cancelMany = useCallback(
-    (ids: string[]) => {
-      api?.transferCancelMany(ids);
-      setTimeout(refresh, 200);
-    },
-    [refresh],
-  );
-  const retryFailed = useCallback(() => {
-    api?.transferRetryFailed();
-    setTimeout(refresh, 200);
-  }, [refresh]);
-  const move = useCallback(
-    (id: string, dir: 'up' | 'down') => {
-      api?.transferMove(id, dir);
-      // 本地即时反映排队顺序（仅排队任务之间交换）
-      setItems((prev) => {
-        const order = prev.filter((x) => x.status === 'queued');
-        const i = order.findIndex((x) => x.id === id);
-        const j = dir === 'up' ? i - 1 : i + 1;
-        if (i < 0 || j < 0 || j >= order.length) return prev;
-        const idA = order[i].id;
-        const idB = order[j].id;
-        return prev.map((x) => (x.id === idA ? order[j] : x.id === idB ? order[i] : x));
-      });
-    },
-    [],
-  );
+  const pause = useCallback((id: string) => action(api?.transferPause(id)), [action]);
+  const cancel = useCallback((id: string) => action(api?.transferCancel(id)), [action]);
+  const resume = useCallback((id: string) => action(api?.transferResume(id)), [action]);
+  const retry = useCallback((id: string) => action(api?.transferRetry(id)), [action]);
+  const remove = useCallback((id: string) => action(api?.transferRemove(id), true), [action]);
+  const clearFinished = useCallback(() => action(api?.transferClear(), true), [action]);
+  const pauseAll = useCallback(() => action(api?.transferPauseAll(), true), [action]);
+  const resumeAll = useCallback(() => action(api?.transferResumeAll(), true), [action]);
+  const cancelMany = useCallback((ids: string[]) => action(api?.transferCancelMany(ids), true), [action]);
+  const retryFailed = useCallback(() => action(api?.transferRetryFailed(), true), [action]);
+  const move = useCallback((id: string, dir: 'up' | 'down') => action(api?.transferMove(id, dir), true), [action]);
 
   const setConcurrency = useCallback((n: number) => {
     const v = Math.max(1, Math.min(15, Math.round(n)));
@@ -256,6 +245,7 @@ export function TransferProvider({ children }: { children: ReactNode }) {
     const pendingCount = items.filter((x) => ['running', 'queued', 'paused', 'error'].includes(x.status)).length;
     return {
       items,
+      actionError,
       runningCount,
       queuedCount,
       pendingCount,
@@ -286,6 +276,7 @@ export function TransferProvider({ children }: { children: ReactNode }) {
     };
   }, [
     items,
+    actionError,
     upload,
     download,
     relay,

@@ -216,7 +216,7 @@
     "notifyDone": "완료 알림",
     "notifyFail": "실패 알림",
     "sound": "실패 알림음",
-    "pinned": "전송 중에는 고정됨",
+    "pinned": "패널을 닫아도 전송은 계속됩니다",
     "method": "방식",
     "recentFiles": "최근 파일 ({{done}}{{sep}}{{total}})",
     "recentFilesFilter": "이 작업의 최근 파일 필터…",
@@ -449,7 +449,7 @@
   },
   "ki": {
     "hint": "서버에서 대화형 인증을 요구합니다 (예: 2FA/MFA 토큰).",
-    "cancelFallback": "취소 (비밀번호 인증으로 전환)",
+    "cancelFallback": "취소",
     "submit": "제출"
   },
   "history": {
@@ -555,7 +555,7 @@
     "adding": "대기열에 추가 중…",
     "cancel": "취소",
     "syncMode": "대상에 존재하는 파일 건너뛰기 (동기화 모드)",
-    "syncModeTitle": "rsync 직접 전송에만 적용되며 SFTP 중계에서는 무시됩니다",
+    "syncModeTitle": "직접 전송과 SFTP 중계 모두 기존 파일 유지",
     "queuedToast": "중계 대기열에 추가: → {{dst}}",
     "queuedDetail": "{{n}}개 항목 → {{dir}}",
     "relayFail": "중계 실패",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "ServerConsole 업데이트 있음",
     "updateAvailableBody": "버전 {{version}}을(를) 설치할 수 있습니다. 설정 → 업데이트를 여세요.",
     "updateDownloadedTitle": "업데이트 다운로드 완료",
-    "updateDownloadedBody": "앱 종료 시 자동으로 설치됩니다."
+    "updateDownloadedBody": "앱 종료 시 자동으로 설치됩니다.",
+    "serverInUse": "서버 변경 또는 삭제 전에 작업, 로그 감시, 동기화, 전송 또는 포트 포워딩을 중지하세요."
   },
   "monitor": {
     "title": "모니터링 기록",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "이 실행과 로컬 지표를 삭제할까요? 원격 파일과 작업은 유지됩니다.",
     "cleanupPending": "실행이 삭제되었습니다. 로컬 저장소 복구 후 로그 추적 설정이 동기화됩니다.",
-    "workspaceUnavailable": "작업 공간이 없거나 다른 서버에 속해 있습니다."
+    "workspaceUnavailable": "작업 공간이 없거나 다른 서버에 속해 있습니다.",
+    "compare": "실행 비교",
+    "closeComparison": "비교 닫기",
+    "compareNote": "최대 8개 실행을 비교합니다. 시간은 각 실행 시작 후 경과 초로 정렬하며 누락 값은 유지합니다.",
+    "compareMetric": "비교 지표",
+    "compareAxis": "비교 축",
+    "elapsed": "경과 초",
+    "finalMetric": "최종 지표 이름 (종료된 실행)",
+    "metricMaximum": "지표 최댓값",
+    "applyFilter": "필터 적용",
+    "clearFilter": "필터 지우기",
+    "clearSelection": "선택 지우기",
+    "selectionNote": "최근 500개 결과에서 최대 8개를 선택하세요.",
+    "selectComparison": "{{name}} 비교",
+    "checkLaunch": "이전 실행 확인",
+    "metricMinimum": "최종값 하한"
+  },
+  "shell": {
+    "sidebar": "사이드바 전환",
+    "width": "패널 너비 조정",
+    "lessGlass": "투명도 줄이기",
+    "overview": "GPU 리소스",
+    "filterTransfer": "파일, 경로 또는 서버 검색",
+    "filterAlert": "서버 또는 경고 유형 검색",
+    "pending": "처리 중…",
+    "saveFirst": "저장 후 테스트를 보내세요",
+    "installNow": "다시 시작하여 설치",
+    "unavailable": "사용 불가",
+    "failed": "작업 실패. 다시 시도하세요.",
+    "filter": "필터",
+    "noOwners": "프로세스 없음"
   }
 }

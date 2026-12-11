@@ -1,0 +1,101 @@
+// All machines, training histories and file names here are fictional.
+function installProductFixture(language) {
+  localStorage.setItem('sc.refreshMs', '10000');
+  const zh = language.startsWith('zh'), MiB = 1024 ** 2;
+  const now = Date.now();
+  const configs = ['Atlas', 'Orion', 'Luna', 'Studio'].map((name, i) => ({
+    id: 'fake' + (i + 1), name, host: name.toLowerCase() + '.lab', username: 'lab', port: 22, authType: 'key',
+  }));
+  const levels = [[65, 61, 14, 0, 44, 35, 12, 7], [27, 43, 32, 45, 14, 9, 37, 42], [67, 60, 38, 17], [28, 10, 8, 2]];
+  const samples = configs.map((server, i) => {
+    const gpus = levels[i].map((util, index) => {
+      const pid = 14012 + index, user = ['jia', 'jia', 'min', 'sofia', 'leo', 'leo', 'alex', 'kai'][index];
+      const memUsed = util ? 512 * (util * 2 + 5) : 256;
+      return { index, name: ['NVIDIA H100 80GB', 'NVIDIA A100 80GB', 'NVIDIA A800 80GB', 'NVIDIA L40S'][i],
+        util, memUsed, memTotal: i === 3 ? 49152 : 81920, temp: Math.round(32 + util * .5), power: 55 + 4 * util, fan: null,
+        procs: util ? [{ pid, user, name: 'python', memMb: memUsed - 256 }] : [] };
+    });
+    const processes = gpus.flatMap((gpu) => gpu.procs.map(({ pid, user, memMb }) => ({
+      pid, user, cpu: 24 + gpu.util, mem: 2, rssMb: Math.round(memMb * .3), state: 'R', started: '09:18',
+      command: 'python ' + ['train.py --rank 0', 'train.py --rank 1', 'evaluate.py', 'sample.py', 'finetune.py --rank 0', 'finetune.py --rank 1', 'embed.py', 'inference.py'][gpu.index],
+      gpu: gpu.index, gpuIndices: [gpu.index],
+    })));
+    return { id: server.id, status: 'online', gpus, gpuProcessesAvailable: true, processes, cpuCores: 96, cpuUsage: 32, loadAvg: [11.6, 13, 12],
+      memUsed: 164, memTotal: 512, swapUsed: 0, swapTotal: 16, collectedAt: now };
+  });
+  window.__productSamples = samples;
+  const wave = (i, shift) => Math.max(6, Math.min(86, 33 + 19 * Math.sin(i / 22 + shift) + 6 * Math.sin(i * .41) + (i % 37 < 14 ? 14 : 0) + 4 * Math.cos(i * 1.45 + shift)));
+  const history = Object.fromEntries(configs.map(({ id }, shift) => [id, Array.from({ length: 96 }, (_, i) => ({ at: now - (97 - i) * 10000, value: wave(i, shift * 2) }))]));
+  const runs = ['Vision encoder · ViT-B', 'ResNet · baseline', 'Augmentation study', 'Linear probe', 'Batch size sweep'].map((name, i) => {
+    const status = ['running', 'succeeded', 'running', 'succeeded', 'stopped'][i];
+    return { id: 'study-' + i, serverId: configs[i % 4].id, name, command: 'python train.py --config configs/vit.yaml', cwd: '/home/lab/vision',
+      gpu: '0,1', parameters: { batch_size: 128, lr: 0.0003 }, totalSteps: 16000, status, startedAt: now - (i + 1) * 3900000,
+      createdAt: now - (i + 1) * 3900000, updatedAt: now, exitCode: status === 'succeeded' ? 0 : null, events: [],
+      summary: Object.entries({ loss: .328 + i * .02, val_loss: .36, step: 12000, epoch: 6, lr: .0003, throughput: 826 })
+        .map(([key, value]) => ({ name: key, value: Number(value.toFixed(5)), at: now, step: 12000 })) };
+  });
+  const tasks = [
+    ['encoder-v6.safetensors', 'download', 4180, 64], ['images-train.tar', 'relay', 16384, 38],
+    ['validation.parquet', 'upload', 720, 100], ['run-06.jsonl', 'download', 4, 100],
+  ].map(([name, kind, size, percent], i) => ({
+    id: 'transfer-' + i, kind, name, size: size * MiB, transferred: Math.round(size * MiB * percent / 100),
+    status: percent < 100 ? 'running' : 'done', speed: percent < 100 ? (86 - 20 * i) * MiB : 0, serverName: 'Atlas',
+    peerName: kind === 'relay' ? 'Orion' : '', startedAt: now - 90000 - i * 20000, finishedAt: percent === 100 ? now - i * 20000 : 0,
+    srcPath: (kind === 'upload' ? 'D:/vision/' : 'Atlas:/home/lab/vision/') + name,
+    dstPath: (kind === 'download' ? 'D:/vision/' : (kind === 'upload' ? 'Atlas' : 'Orion') + ':/home/lab/vision/') + name,
+  }));
+  window.__productTasks = tasks;
+  const items = (base, remote) => (remote ? ['checkpoints', 'configs', 'datasets', 'logs', 'src', 'encoder-v6.safetensors', 'evaluate.py', 'metrics.jsonl', 'README.md', 'requirements.txt', 'results.csv', 'train.py', 'vision.yaml']
+    : ['configs', 'datasets', 'experiments', 'notebooks', 'src', 'analyze.ipynb', 'augment.py', 'environment.yml', 'labels.csv', 'README.md', 'train.py', 'validation.parquet'])
+    .map((name, i) => ({ name, path: base + '/' + name, type: name.includes('.') ? 'file' : 'dir', size: i < 5 ? 0 : name.endsWith('safetensors') ? 4180 * MiB : name.endsWith('parquet') ? 720 * MiB : 5800 * i,
+      mtime: now - 200000 * i, rights: i < 5 ? 'rwxr-xr-x' : 'rw-r--r--' }));
+  const base = '/home/lab/vision';
+  const api = window.api;
+  const overrides = {
+    listServers: () => configs,
+    transferList: () => tasks,
+    historyLoad: () => history,
+    localHome: () => 'D:/vision',
+    sftpHome: () => ({ ok: true, data: base }),
+    localList: () => ({ ok: true, data: { path: 'D:/vision', entries: items('D:/vision', false) } }),
+    sftpList: () => ({ ok: true, data: { path: base, entries: items(base, true) } }),
+    terminalAttach: () => ({ data: ['lab@atlas:~/vision$ tail -n 12 logs/train.log',
+      ...Array.from({ length: 12 }, (_, i) => 'epoch 6    step ' + (11450 + i * 50) + ' / 16000    loss ' + (0.383 - .005 * i).toFixed(3) + '    lr 0.0003    ' + (815 + i) + ' samples/s'),
+      'lab@atlas:~/vision$ '].join('\r\n'), sequence: 0 }),
+    historyQuery: async (request) => {
+      const result = await api.historyQuery(request);
+      const shift = request.device === 'all' ? 0 : 2;
+      for (const [i, p] of result.points.entries()) {
+        const value = wave(i * .6, shift);
+        Object.assign(p, { value, min: value - 3, max: value + 4 });
+      }
+      return result;
+    },
+    workbenchRequest: (request) => {
+      let data = [];
+      if (request.operation === 'runList') data = runs;
+      if (request.operation === 'runGet') data = runs.find((item) => item.id === request.id);
+      if (request.operation === 'runMetrics') {
+        const points = Array.from({ length: 241 }, (_, i) => ({
+          at: now - (240 - i) * 16250, step: i * 50, value: request.name === 'step' ? i * 50 :
+            i === 240 ? .328 : .28 + 2.2 * Math.exp(-i / 62) + (.07 + .22 * Math.exp(-i / 50)) * (Math.sin(i * 1.1) + Math.cos(i * 2.761) * .55),
+        }));
+        data = { points, total: points.length, downsampled: false };
+      }
+      return { ok: true, data };
+    },
+  };
+  window.api = new Proxy(api, { get: (target, key) => Object.hasOwn(overrides, key) ? async (...args) => overrides[key](...args) : target[key] });
+  window.addEventListener('load', () => {
+    const caption = document.querySelector('[data-fixture-caption]');
+    const restyle = () => {
+      const footer = document.querySelector('.sidebar-foot');
+      if (!footer) { requestAnimationFrame(restyle); return; }
+      caption.style.cssText = 'font-size:11px;color:#656565;padding:12px 10px;pointer-events:none';
+      caption.textContent = zh ? '演示数据' : 'Simulated data';
+      footer.prepend(caption);
+    };
+    restyle();
+  });
+}
+module.exports = { installProductFixture };

@@ -46,7 +46,9 @@ function parseGpuCsv(raw) {
 async function pollGpus(connection, timeoutMs = 4000) {
   const { stdout, stderr, code, signal } = await connection.exec(GPU_CMD, timeoutMs);
   if (signal || code !== undefined && code !== 0) throw new Error(stderr || `GPU query failed (${signal || code})`);
-  return parseGpuCsv(stdout);
+  const gpus = parseGpuCsv(stdout);
+  if (!gpus.length && String(stdout || '').trim()) throw new Error('GPU query returned no readable device records');
+  return gpus;
 }
 
 module.exports = {

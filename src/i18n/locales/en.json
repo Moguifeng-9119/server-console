@@ -47,7 +47,7 @@
   },
   "ki": {
     "hint": "Server requires interactive authentication (e.g. 2FA/MFA token).",
-    "cancelFallback": "Cancel (fallback to password)",
+    "cancelFallback": "Cancel",
     "submit": "Submit"
   },
   "history": {
@@ -242,7 +242,7 @@
     "notifyDone": "Done notifications",
     "notifyFail": "Failure notifications",
     "sound": "Failure sound",
-    "pinned": "Pinned while transferring — won't be dismissed accidentally",
+    "pinned": "Transfers continue in the background",
     "speed": "Instant speed",
     "progress": "Progress",
     "eta": "ETA",
@@ -528,7 +528,7 @@
     "adding": "Queuing…",
     "cancel": "Cancel",
     "syncMode": "Skip existing target files (sync mode)",
-    "syncModeTitle": "rsync direct only; ignored for SFTP relay",
+    "syncModeTitle": "Keep existing files during direct and SFTP transfers",
     "queuedToast": "Relay queued: → {{dst}}",
     "queuedDetail": "{{n}} items → {{dir}}",
     "relayFail": "Relay failed",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "ServerConsole update available",
     "updateAvailableBody": "Version {{version}} is ready to install. Open Settings → Updates.",
     "updateDownloadedTitle": "Update downloaded",
-    "updateDownloadedBody": "The update installs automatically when you quit the app."
+    "updateDownloadedBody": "The update installs automatically when you quit the app.",
+    "serverInUse": "Stop active tasks, log watchers, sync, transfers or port forwards before changing or removing this server."
   },
   "monitor": {
     "title": "History monitoring",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "Delete this run and its local metrics? Remote files and tasks are retained.",
     "cleanupPending": "Run deleted. Log tracking settings await local storage recovery.",
-    "workspaceUnavailable": "Workspace is unavailable or belongs to a different server."
+    "workspaceUnavailable": "Workspace is unavailable or belongs to a different server.",
+    "compare": "Compare runs",
+    "closeComparison": "Close comparison",
+    "compareNote": "Compare up to eight runs. Time alignment uses seconds since each run started. Missing data remains unavailable.",
+    "compareMetric": "Comparison metric",
+    "compareAxis": "Comparison axis",
+    "elapsed": "Elapsed seconds",
+    "finalMetric": "Final metric name (completed runs)",
+    "metricMaximum": "Maximum metric value",
+    "applyFilter": "Apply filter",
+    "clearFilter": "Clear filter",
+    "clearSelection": "Clear selection",
+    "selectionNote": "Select up to eight runs from the most recent 500 results.",
+    "selectComparison": "Compare {{name}}",
+    "checkLaunch": "Check previous launch",
+    "metricMinimum": "Minimum final value"
+  },
+  "shell": {
+    "sidebar": "Toggle sidebar",
+    "width": "Resize panel",
+    "lessGlass": "Reduce transparency",
+    "overview": "GPU resources",
+    "filterTransfer": "Find a file, path or server",
+    "filterAlert": "Find a server or alert type",
+    "pending": "Working…",
+    "saveFirst": "Save before sending a test",
+    "installNow": "Restart and install",
+    "unavailable": "Unavailable",
+    "failed": "Action failed. Try again.",
+    "filter": "Filters",
+    "noOwners": "No processes"
   }
 }

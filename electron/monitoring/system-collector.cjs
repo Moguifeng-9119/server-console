@@ -1,5 +1,5 @@
 // System collector: reads CPU counters and system memory metrics
-const SYS_CMD = 'cat /proc/loadavg; nproc; free -b; echo __CPU__; head -n 1 /proc/stat';
+const SYS_CMD = 'export LC_ALL=C; cat /proc/loadavg && nproc && free -b && echo __CPU__ && head -n 1 /proc/stat';
 
 function num(v, def = 0) {
   const n = parseFloat(v);
@@ -57,7 +57,8 @@ function parseSystem(raw, previousCpu = null) {
 async function pollSystem(connection, previousCpu = null, timeoutMs = 4000) {
   const { stdout, stderr, code, signal } = await connection.exec(SYS_CMD, timeoutMs);
   if (signal || code !== undefined && code !== 0) throw new Error(stderr || `System query failed (${signal || code})`);
-  if (!String(stdout).includes('__CPU__')) throw new Error('System query returned an unsupported response');
+  if (!/^__CPU__\r?\ncpu[ \t]+\d+(?:[ \t]+\d+){3,}/m.test(stdout) ||
+      !/^Mem:[ \t]+[1-9]\d*[ \t]+\d+/m.test(stdout)) throw new Error('System query returned an unsupported response');
   return parseSystem(stdout, previousCpu);
 }
 

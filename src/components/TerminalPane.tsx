@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Plus, X, Columns2, Rows2, Square, Pencil, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { useStoreControls } from '../state';
@@ -13,6 +13,7 @@ const debugWindow = window as unknown as { __scTerm?: TerminalDebug; __scTerms?:
 // Terminal ownership is independent of the selected monitoring/file page.
 // Visit lazily; retain each server's panes until it is removed from the store.
 export function TerminalWorkspace({ serverIds, activeServerId }: { serverIds: string[]; activeServerId: string | null }) {
+  const { configs } = useStoreControls();
   const [visited, setVisited] = useState<string[]>([]);
   useEffect(() => {
     setVisited((previous) => {
@@ -22,9 +23,11 @@ export function TerminalWorkspace({ serverIds, activeServerId }: { serverIds: st
     });
   }, [serverIds, activeServerId]);
   const mounted = activeServerId && !visited.includes(activeServerId) ? [...visited, activeServerId] : visited;
-  return <div className="terminal-workspace">{mounted.filter((id) => serverIds.includes(id)).map((id) => (
-    <TerminalSessions key={id} serverId={id} visible={id === activeServerId} />
-  ))}</div>;
+  return <div className="terminal-workspace" hidden={!activeServerId}>{mounted.filter((id) => serverIds.includes(id)).map((id) => {
+    const config = configs.find((entry) => entry.id === id);
+    const key = JSON.stringify([id, config?.host, config?.port, config?.username, config?.proxyJump]);
+    return <TerminalSessions key={key} serverId={id} visible={id === activeServerId} />;
+  })}</div>;
 }
 
 // 单个终端会话：xterm 绑定主进程会话（termId）。
@@ -91,21 +94,37 @@ export function TerminalPane({
       if (disposed || !hostRef.current) return;
       const host = hostRef.current;
 
+      const palette = () => {
+        const dark = document.documentElement.dataset.theme === 'dark';
+        const ink = dark ? '#efefef' : '#171717';
+        const secondary = dark ? '#c5c5c5' : '#484848';
+        const paper = dark ? '#181818' : '#ffffff';
+        return {
+          background: paper, foreground: ink, cursor: ink, cursorAccent: paper,
+          selectionBackground: dark ? '#555555' : '#d8d8d8',
+          black: dark ? '#333333' : '#171717', brightBlack: dark ? '#aeaeae' : '#686868',
+          blue: secondary, brightBlue: ink, cyan: secondary, brightCyan: ink,
+          magenta: secondary, brightMagenta: ink, green: secondary, brightGreen: ink,
+          red: dark ? '#ff9090' : '#b42328', brightRed: dark ? '#ff9090' : '#b42328',
+          yellow: dark ? '#efc777' : '#805400', brightYellow: dark ? '#efc777' : '#805400',
+          white: ink, brightWhite: ink,
+        };
+      };
       term = new Terminal({
         fontFamily: "'JetBrains Mono', Consolas, monospace",
         fontSize: 12.5,
         cursorBlink: true,
         scrollback: 2000,
-        theme: {
-          background: '#0e1116',
-          foreground: '#e7eef8',
-          cursor: '#22d3ee',
-          selectionBackground: 'rgba(34, 211, 238, 0.3)',
-        },
+        theme: palette(),
+        minimumContrastRatio: 4.5,
       });
       fit = new FitAddon();
       term.loadAddon(fit);
       const { SearchAddon } = await import('@xterm/addon-search');
+      if (disposed) return;
+      const themeObserver = new MutationObserver(() => { if (term && !disposed) term.options.theme = palette(); });
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      offList.push(() => themeObserver.disconnect());
       const search = new SearchAddon();
       term.loadAddon(search);
       searchRef.current = search;
@@ -157,8 +176,7 @@ export function TerminalPane({
         try {
           const t = await navigator.clipboard.readText();
           if (!t) return;
-          // 多行粘贴：换行统一为 \r（逐行执行），与 Windows 控制台一致
-          void a.terminalWrite(termId, t.replace(/\r\n/g, '\r').replace(/\n/g, '\r'));
+          if (!disposed && activeRef.current) term?.paste(t);
         } catch {
           /* 剪贴板不可用时忽略 */
         }
@@ -167,7 +185,11 @@ export function TerminalPane({
         if (ev.type !== 'keydown') return true;
         const k = ev.key.toLowerCase();
         if (ev.ctrlKey && ev.shiftKey && k === 'c') { if (term) copySelection(); return false; }
-        if (ev.ctrlKey && ev.shiftKey && k === 'v') { void pasteClipboard(); return false; }
+        if ((ev.ctrlKey && !ev.altKey && k === 'v') || (ev.key === 'Insert' && ev.shiftKey)) {
+          ev.preventDefault();
+          if (!ev.repeat) void pasteClipboard();
+          return false;
+        }
         // Ctrl+F：终端内搜索
         if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && k === 'f') { setSearchOpen(true); return false; }
         // Windows 风格 Ctrl+C：有选中=复制，无选中=发送中断信号
@@ -175,17 +197,17 @@ export function TerminalPane({
           copySelection();
           return false;
         }
-        if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && k === 'v') { void pasteClipboard(); return false; }
-        if (ev.key === 'Insert' && ev.shiftKey) { void pasteClipboard(); return false; }
         if (ev.key === 'Insert' && ev.ctrlKey && term && term.hasSelection()) { copySelection(); return false; }
         return true;
       });
       // 右键：有选中=复制，无选中=粘贴
-      host.addEventListener('contextmenu', (e) => {
+      const contextMenu = (e: MouseEvent) => {
         e.preventDefault();
         if (term && term.hasSelection()) copySelection();
         else void pasteClipboard();
-      });
+      };
+      host.addEventListener('contextmenu', contextMenu);
+      offList.push(() => host.removeEventListener('contextmenu', contextMenu));
 
       const onResize = () => {
         if (!term || !fit || disposed || !activeRef.current) return;
@@ -298,7 +320,7 @@ export function TerminalPane({
 
 // 会话条 + 多开管理：所有 TerminalPane 常驻挂载（仅 CSS 隐藏非活跃的），切 tab 不卸载
 export function TerminalSessions({ serverId, visible }: { serverId: string; visible: boolean }) {
-  const { pushToast } = useStoreControls();
+  const { pushToast, configs } = useStoreControls();
   const { t } = useTranslation();
   const [sessions, setSessions] = useState<TerminalSessionInfo[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -443,16 +465,11 @@ export function TerminalSessions({ serverId, visible }: { serverId: string; visi
     setActive((a) => (a === termId ? '' : a));
   };
 
-  // 服务器着色：serverId hash → 固定 hue，多开会话时防走错服务器
-  const hue = useMemo(() => {
-    let h = 0;
-    for (let i = 0; i < serverId.length; i += 1) h = (h * 31 + serverId.charCodeAt(i)) % 360;
-    return h;
-  }, [serverId]);
-
+  const host = configs.find((entry) => entry.id === serverId);
   return (
-    <div className="term" style={{ display: visible ? 'flex' : 'none', '--term-hue': hue } as React.CSSProperties}>
+    <div className="term" style={{ display: visible ? 'flex' : 'none' }}>
       <div className="term-chips">
+        {host && <span className="term-identity" title={host.username + '@' + host.host}>{host.name}</span>}
         {sessions.map((s, i) => (
           <div
             key={s.termId}

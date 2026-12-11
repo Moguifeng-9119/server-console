@@ -128,8 +128,10 @@ contextBridge.exposeInMainWorld('api', {
     const h = (_e, data) => cb(data);
     const receiver = new FrameReceiver({ fetchCurrent: (id) => ipcRenderer.invoke('ssh:snapshot-current', id), emit: cb });
     const onFrame = (_event, frame) => receiver.receive(frame);
+    const reset = (_event, id) => receiver.forget(id);
+    ipcRenderer.on('ssh:reset', reset);
     ipcRenderer.on('ssh:frame', onFrame); ipcRenderer.on('ssh:snapshot', h);
-    return () => { ipcRenderer.removeListener('ssh:snapshot', h); ipcRenderer.removeListener('ssh:frame', onFrame); };
+    return () => { ipcRenderer.removeListener('ssh:reset', reset); ipcRenderer.removeListener('ssh:snapshot', h); ipcRenderer.removeListener('ssh:frame', onFrame); };
   },
   onStatus: (cb) => {
     const h = (_e, data) => cb(data);
@@ -246,6 +248,11 @@ contextBridge.exposeInMainWorld('api', {
 // Sandboxed preload: only electron is required. Each server owns its resync generation.
 class FrameReceiver {
   constructor({ fetchCurrent, emit }) { this.fetchCurrent = fetchCurrent; this.emit = emit; this.states = new Map(); }
+  forget(id) {
+    const entry = this.states.get(id);
+    if (entry) entry.generation++;
+    this.states.delete(id);
+  }
   receive(frame) {
     if (!frame || frame.version !== 1 || !Number.isSafeInteger(frame.seq) || frame.seq < 1 || !frame.serverId || !frame.epoch) return;
     let entry = this.states.get(frame.serverId);

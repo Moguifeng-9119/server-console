@@ -215,7 +215,7 @@
     "notifyDone": "Benachrichtigung bei Abschluss",
     "notifyFail": "Benachrichtigung bei Fehler",
     "sound": "Fehlerton",
-    "pinned": "Während der Übertragung angeheftet",
+    "pinned": "Übertragungen laufen im Hintergrund weiter",
     "method": "Methode",
     "recentFiles": "Letzte Dateien ({{done}}{{sep}}{{total}})",
     "recentFilesFilter": "Letzte Dateien dieser Aufgabe filtern…",
@@ -449,7 +449,7 @@
   },
   "ki": {
     "hint": "Server benötigt eine interaktive Authentifizierung (z.B. 2FA/MFA-Token).",
-    "cancelFallback": "Abbrechen (zurück zum Passwort)",
+    "cancelFallback": "Abbrechen",
     "submit": "Einreichung"
   },
   "history": {
@@ -555,7 +555,7 @@
     "adding": "Queuing...",
     "cancel": "Abbrechen",
     "syncMode": "Überspringen bestehender Zieldateien (Sync-Modus)",
-    "syncModeTitle": "Nur für rsync-Direktübertragung; bei SFTP-Relay ignoriert",
+    "syncModeTitle": "Vorhandene Dateien bei Direkt- und SFTP-Übertragungen behalten",
     "queuedToast": "Relay queued: → {{dst}}",
     "queuedDetail": "{{n}} Artikel → {{dir}}",
     "relayFail": "Zurück zur Übersicht",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "ServerConsole-Update verfügbar",
     "updateAvailableBody": "Version {{version}} ist bereit zur Installation. Öffne Einstellungen → Updates.",
     "updateDownloadedTitle": "Update heruntergeladen",
-    "updateDownloadedBody": "Das Update wird beim Beenden der App automatisch installiert."
+    "updateDownloadedBody": "Das Update wird beim Beenden der App automatisch installiert.",
+    "serverInUse": "Beenden Sie aktive Aufgaben, Logüberwachung, Synchronisierung, Übertragungen oder Portweiterleitungen vor dem Ändern oder Löschen des Servers."
   },
   "monitor": {
     "title": "Monitoring-Verlauf",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "Diesen Lauf und lokale Messwerte löschen? Remote-Dateien und Aufgaben bleiben erhalten.",
     "cleanupPending": "Lauf gelöscht. Protokolleinstellungen werden nach Wiederherstellung des lokalen Speichers abgeglichen.",
-    "workspaceUnavailable": "Der Arbeitsbereich ist nicht verfügbar oder gehört zu einem anderen Server."
+    "workspaceUnavailable": "Der Arbeitsbereich ist nicht verfügbar oder gehört zu einem anderen Server.",
+    "compare": "Läufe vergleichen",
+    "closeComparison": "Vergleich schließen",
+    "compareNote": "Bis zu acht Läufe vergleichen. Zeit bedeutet Sekunden seit dem jeweiligen Start. Fehlende Werte bleiben unbekannt.",
+    "compareMetric": "Vergleichsmetrik",
+    "compareAxis": "Vergleichsachse",
+    "elapsed": "Vergangene Sekunden",
+    "finalMetric": "Endmetrik (beendete Läufe)",
+    "metricMaximum": "Maximalwert",
+    "applyFilter": "Filter anwenden",
+    "clearFilter": "Filter löschen",
+    "clearSelection": "Auswahl löschen",
+    "selectionNote": "Bis zu acht der letzten 500 Ergebnisse auswählen.",
+    "selectComparison": "{{name}} vergleichen",
+    "checkLaunch": "Letzten Start prüfen",
+    "metricMinimum": "Minimaler Endwert"
+  },
+  "shell": {
+    "sidebar": "Seitenleiste umschalten",
+    "width": "Panelbreite ändern",
+    "lessGlass": "Transparenz reduzieren",
+    "overview": "GPU-Ressourcen",
+    "filterTransfer": "Datei, Pfad oder Server suchen",
+    "filterAlert": "Server oder Warnung suchen",
+    "pending": "In Bearbeitung…",
+    "saveFirst": "Vor dem Test speichern",
+    "installNow": "Neu starten und installieren",
+    "unavailable": "Nicht verfügbar",
+    "failed": "Aktion fehlgeschlagen. Erneut versuchen.",
+    "filter": "Filter",
+    "noOwners": "Keine Prozesse"
   }
 }

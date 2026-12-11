@@ -62,7 +62,7 @@ function setupAutoUpdate() {
       pushUpdateStatus();
       if (Notification.isSupported()) new Notification({ title: lang.t('updateDownloadedTitle'), body: lang.t('updateDownloadedBody') }).show();
     });
-    autoUpdater.on('error', (e) => { updateStatus = { ...updateStatus, error: String((e && e.message) || e) }; pushUpdateStatus(); });
+    autoUpdater.on('error', (e) => { updateStatus = { ...updateStatus, downloading: false, error: String((e && e.message) || e) }; pushUpdateStatus(); });
     setTimeout(() => autoUpdater.checkForUpdates().catch((e) => logCrash('update-check', String(e))), 30000);
   } catch (e) {
     logCrash('update-init', String(e));
@@ -79,11 +79,11 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'ServerConsole',
-    backgroundColor: '#0e1116',
+    backgroundColor: '#f5f5f5',
     autoHideMenuBar: true,
     ...(fs.existsSync(windowIcon) ? { icon: windowIcon } : {}),
     // Windows 自绘标题栏：系统按钮覆盖在应用上，侧栏品牌区自然衔接
-    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#f4f7fb', symbolColor: '#0f1b2d', height: 34 } } : {}),
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#fafafa', symbolColor: '#151515', height: 34 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -173,8 +173,9 @@ ipcMain.handle('app:set-status-page', (_e, payload) => {
 });
 ipcMain.handle('update:get-status', () => updateStatus);
 ipcMain.handle('update:auto-install', (_e, on) => {
-  updateAutoInstall = process.platform !== 'darwin' && on === true;
-  saveAppSettings({ closeAction, language: savedLanguage, updateAutoInstall, statusPage });
+  const next = process.platform !== 'darwin' && on === true;
+  saveAppSettings({ closeAction, language: savedLanguage, updateAutoInstall: next, statusPage });
+  updateAutoInstall = next;
   if (autoUpdater) autoUpdater.autoDownload = updateAutoInstall;
   if (updateAutoInstall && updateStatus.available && !updateStatus.downloaded && autoUpdater) autoUpdater.downloadUpdate().catch((e) => logCrash('update-download', String(e)));
   return updateAutoInstall;
@@ -185,8 +186,7 @@ ipcMain.handle('update:download', () => {
 });
 ipcMain.handle('update:install', () => {
   if (autoUpdater && updateStatus.downloaded) { autoUpdater.quitAndInstall(); return true; }
-  shell.openExternal('https://github.com/Moguifeng-9119/server-console/releases/latest');
-  return false;
+  return shell.openExternal('https://github.com/Moguifeng-9119/server-console/releases/latest').then(() => true);
 });
 // 语言：主进程通知文案跟随设置里选择的语言
 ipcMain.handle('app:set-language', (_e, payload) => {
@@ -219,8 +219,8 @@ ipcMain.handle('app:set-theme-overlay', (_e, payload) => {
   try {
     const isDark = (typeof payload === 'string' ? payload : payload?.theme) === 'dark';
     mainWindow.setTitleBarOverlay({
-      color: isDark ? '#0c1420' : '#f4f7fb',
-      symbolColor: isDark ? '#e9f1fb' : '#0f1b2d',
+      color: isDark ? '#202020' : '#fafafa',
+      symbolColor: isDark ? '#fafafa' : '#151515',
       height: 34,
     });
     return true;
@@ -237,16 +237,23 @@ function statusPageInfo() {
   return { enabled: statusPage.enabled, running, token: statusServer.token || statusPage.token, port: statusServer.port || statusPage.port, url: localhost, urls };
 }
 async function applyStatusPage(enabled) {
-  statusPage.enabled = !!enabled;
-  if (statusPage.enabled) {
-    if (!statusPage.token) statusPage.token = nodeCrypto.randomBytes(16).toString('hex');
-    statusServer.token = statusPage.token;
-    await statusServer.start(statusPage.port || 0);
-    statusPage.port = statusServer.port;
-  } else {
-    statusServer.stop();
+  const next = { ...statusPage, enabled: !!enabled };
+  const alreadyRunning = statusServer.running();
+  try {
+    if (next.enabled && !alreadyRunning) {
+      if (!next.token) next.token = nodeCrypto.randomBytes(24).toString('hex');
+      statusServer.token = next.token;
+      await statusServer.start(next.port || 0);
+      next.port = statusServer.port;
+    }
+    saveAppSettings({ closeAction, language: savedLanguage, updateAutoInstall, statusPage: next });
+    if (!next.enabled) statusServer.stop();
+    statusPage = next;
+  } catch (error) {
+    if (!alreadyRunning) { statusServer.stop(); statusServer.token = statusPage.token; }
+    statusPage.enabled = statusServer.running();
+    throw error;
   }
-  saveAppSettings({ closeAction, language: savedLanguage, updateAutoInstall, statusPage });
   return statusPageInfo();
 }
 function pushUpdateStatus() {

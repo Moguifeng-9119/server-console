@@ -52,8 +52,11 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}`); await emitSamples(page);
     await page.locator('.nav-files').first().click();
-    await page.waitForFunction(() => { const panes = [...document.querySelectorAll('.fm-pane')].filter((p) => p.offsetParent !== null); return panes.length === 2 && panes.every((pane) => pane.querySelectorAll('tbody tr:not(.fm-more)').length === 500); });
-    assert.deepEqual(await page.locator('.fm-pane:visible').evaluateAll((panes) => panes.map((pane) => pane.querySelectorAll('tbody tr:not(.fm-more)').length)), [500, 500]);
+    await page.waitForFunction(() => { const panes = [...document.querySelectorAll('.fm-pane')].filter((p) => p.offsetParent !== null); return panes.length === 2 && panes.every((pane) => pane.querySelector('table[aria-rowcount="12001"] tr[data-index="0"]')); });
+    assert((await page.locator('.fm-pane:visible').evaluateAll((panes) => panes.map((pane) => pane.querySelectorAll('tbody tr[data-index]').length))).every((count) => count > 0 && count < 100));
+    await page.locator('.fm-pane:visible .fm-table-wrap').first().evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await page.locator('.fm-pane:visible').first().locator('tr[data-index="11999"]').waitFor();
+    pass('virtual directory scroll reaches the last file');
     pass('12000-file directories render with bounded initial rows');
     await page.waitForFunction(() => typeof window.__fixture.callbacks.onTransferUpdate === 'function');
     await page.evaluate(() => {
@@ -80,6 +83,9 @@ async function main() {
     }, i % 2 ? 0 : 1));
     assert(navigation.every((row, i) => row.title === (i % 2 ? 'Demo training' : 'Demo inference')));
     pass('a single click selects each server during large-directory updates');
+    await page.locator('.nav-files').first().click();
+    await page.locator('.fm-pane:visible').first().locator('tr[data-index="11999"]').waitFor({ timeout: 3000 });
+    pass('cached directory retains its scroll position after switching servers');
     console.log(JSON.stringify({ updateFrameMs: timings, navigationMs: navigation.map((row) => row.ms) }));
     if (!process.env.SC_NAV_BENCH_ONLY) {
       if (process.env.SC_ENFORCE_NAV_TIMING === '1') {
@@ -90,7 +96,7 @@ async function main() {
       await page.evaluate(() => { window.__navigation.holdRemote = true; });
       await page.locator('.nav-files').nth(1).click();
       await page.waitForFunction(() => window.__navigation.remoteResolvers.length > 0);
-      await page.waitForFunction(() => [...document.querySelectorAll('.fm-pane:first-child')].some((p) => p.offsetParent !== null && p.querySelectorAll('tbody tr').length >= 500));
+      await page.waitForFunction(() => [...document.querySelectorAll('.fm-pane:first-child')].some((p) => p.offsetParent !== null && p.querySelector('table[aria-rowcount="12001"] tr[data-index]')));
       await page.locator('.nav-server').first().click();
       assert.equal(await page.locator('.topbar .title').innerText(), 'Demo training');
       await page.evaluate(() => { window.__navigation.remoteResolvers.splice(0).forEach((resolve) => resolve({ok: true, data: '/home/demo'})); window.__navigation.holdRemote = false; });

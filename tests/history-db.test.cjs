@@ -18,6 +18,14 @@ afterEach(() => {
   for (const d of directories.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 const record = (at, value) => ({ server: 'host', device: 'gpu:uuid', metric: 'util', label: 'GPU 0', at, value });
+
+it('counts each selected server once and treats one day as today', () => {
+  const { db } = fixture();
+  db.db.exec("INSERT INTO usage_minutes VALUES(date('now'),'a','u',10),(date('now'),'b','u',20),(date('now'),'hidden','u',5),(date('now','-1 day'),'a','u',50)");
+  const rows = db.usageReport([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], 1);
+  expect(rows).toEqual([{ user: 'u', totalMinutes: 30, byServer: { A: 10, B: 20 } }]);
+  expect(db.usageByUserDays('a', 1)[0].thisServerMinutes).toBe(10);
+});
 describe('persistent monitoring history', () => {
   it('keeps steady readings once, and splits weighted intervals at minute boundaries', () => {
     const { db } = fixture(), at = Math.floor(Date.now() / 60000) * 60000;

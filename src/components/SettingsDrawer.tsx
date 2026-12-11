@@ -2,11 +2,15 @@ import { useEffect, useState, useRef } from 'react';
 import { api } from '../api';
 import { useStore, type Density, type ThemeMode } from '../state';
 import { useTranslation } from 'react-i18next';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+import { Activity, Clock3, Download, Moon, Monitor, Settings, Shield, Smartphone, Sun, Workflow } from 'lucide-react';
+import { Drawer } from './Drawer';
 import { CredentialStatus } from './CredentialStatus';
 import { LANGUAGES, changeLanguage } from '../i18n';
 import type { ForwardingRule, TrustedHost } from '../types';
 import type { StatusPageInfo, UpdateStatus } from '../types';
+
+const sections = { appearance: Sun, monitoring: Activity, security: Shield, workflow: Workflow, activity: Clock3, mobile: Smartphone, updates: Download };
+const themeIcons = { system: Monitor, light: Sun, dark: Moon };
 
 export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const {
@@ -34,23 +38,28 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!languagePending.current) setSelectedLanguage(i18n.language);
   }, [i18n.language]);
-  const ref = useRef<HTMLDivElement>(null);
-  useDialogFocus(true, ref, onClose);
   const [section, setSection] = useState('appearance');
+  const [opaque, setOpaque] = useState(() => document.documentElement.dataset.opaque === 'true');
   const [status, setStatus] = useState('');
-  const run = (promise: Promise<unknown> | undefined) => {
+  const [busy, setBusy] = useState(false);
+  const [settingsReady, setSettingsReady] = useState(false);
+  const action = useRef(0);
+  const run = (promise: Promise<unknown> | undefined, success = t('workbench.saved')) => {
     if (!promise) { setStatus(t('state.desktopOnly')); return; }
-    setStatus(t('serverManager.saving'));
+    const id = ++action.current;
+    setBusy(true); setStatus(t('shell.pending'));
     void promise.then((value) => {
-      if (value && typeof value === 'object' && 'ok' in value && (value as {ok?: boolean}).ok === false) throw new Error((value as {error?: string}).error || t('settings.updateFail'));
-      setStatus(t('workbench.saved'));
-    }).catch(fail);
+      if (value === false) throw new Error(t('shell.failed'));
+      if (value && typeof value === 'object' && 'ok' in value && value.ok === false) throw new Error((value as {error?: string}).error || t('shell.failed'));
+      if (action.current === id) setStatus(success);
+    }).catch((error) => { if (action.current === id) fail(error); }).finally(() => { if (action.current === id) setBusy(false); });
   };
   const fail = (error: unknown) => setStatus(error instanceof Error ? error.message : String(error));
   const [tofu, setTofu] = useState<boolean | null>(null);
   const [hosts, setHosts] = useState<TrustedHost[]>([]);
   const [closeAction, setCloseAction] = useState<'ask' | 'minimize' | 'exit'>('ask');
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [savedWebhook, setSavedWebhook] = useState<string | null>(null);
   const [snippets, setSnippets] = useState<Array<{ id: string; name: string; cmd: string }>>([]);
   const [rules, setRules] = useState<ForwardingRule[]>([]);
   const [exportPass, setExportPass] = useState('');
@@ -63,17 +72,42 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     const a = api;
     a.securityGet().then((o) => setTofu(o.tofu)).catch(fail);
     a.hostKeysList().then(setHosts).catch(fail);
-    a.getAppSettings().then((o) => setCloseAction(o.closeAction)).catch(fail);
-    a.webhookGet().then((o) => setWebhookUrl(o.url || '')).catch(fail);
+    let live = true, eventReceived = false;
+    a.webhookGet().then((o) => { if (live) { setWebhookUrl(o.url || ''); setSavedWebhook(o.url || ''); } }).catch(fail);
     a.snippetsList().then(setSnippets).catch(fail);
     a.forwardingsList().then(setRules).catch(fail);
-    a.getAppSettings().then((o) => { setStatusPage(o.statusPage || null); setUpdateSupported(o.updateSupported !== false); if (typeof o.updateAutoInstall === 'boolean') setAutoInstall(o.updateAutoInstall); }).catch(fail);
-    a.getUpdateStatus().then(setUpdate).catch(() => {});
-    return a.onForwardingsChanged(setRules);
+    a.getAppSettings().then((o) => {
+      if (!live) return;
+      setCloseAction(o.closeAction);
+      setStatusPage(o.statusPage || null);
+      setUpdateSupported(o.updateSupported !== false);
+      if (typeof o.updateAutoInstall === 'boolean') setAutoInstall(o.updateAutoInstall);
+      setSettingsReady(true);
+    }).catch(fail);
+    const offStatus = a.onUpdateStatus?.((next) => { eventReceived = true; setUpdate(next); });
+    a.getUpdateStatus().then((next) => { if (live && !eventReceived) setUpdate(next); }).catch(fail);
+    const offRules = a.onForwardingsChanged(setRules);
+    return () => { live = false; offRules?.(); offStatus?.(); };
   }, []);
   const [autoInstall, setAutoInstall] = useState(false);
   const [updateSupported, setUpdateSupported] = useState(true);
-  const copyStatus = async (text: string) => { try { await navigator.clipboard.writeText(text); setStatus(t('settings.statusCopied')); } catch { /* clipboard unavailable */ } };
+  const copyStatus = async (text: string) => { try { await navigator.clipboard.writeText(text); setStatus(t('settings.statusCopied')); } catch (error) { fail(error); } };
+  const toggleStatus = (enabled: boolean) => run(api?.setStatusPage(enabled).then((next) => {
+    setStatusPage(next);
+    if (next.enabled !== enabled || enabled && !next.running) throw new Error(t('shell.failed'));
+  }).catch(async (error) => {
+    const current = await api?.getAppSettings();
+    setStatusPage(current?.statusPage || null);
+    throw error;
+  }));
+  const checkUpdates = () => run(api?.checkUpdate().then((result) => {
+    if (!result.ok || !result.data) throw new Error(result.error || t('settings.updateFail'));
+    const { latest, isNew } = result.data;
+    const version = latest.replace(/^v/, '');
+    setUpdate((previous) => ({
+      ...(isNew && previous?.version === version ? previous : {}), available: isNew, version, checked: true, error: undefined,
+    }));
+  }), '');
 
   const themes: Array<[ThemeMode, string]> = [
     ['system', t('settings.themeSystem')],
@@ -87,22 +121,25 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   ];
 
   return (
-    <>
-      <div className="mask" style={{ background: 'rgba(0,0,0,0.25)' }} onClick={onClose} />
-      <div className="drawer settings-drawer" ref={ref} role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1}>
-        <h3 id="settings-title">{t('settings.title')}<button className="btn mini" onClick={onClose}>{t('settings.close')}</button></h3>
-        <div className="settings-tabs" role="group" aria-label={t('settings.title')}>{['appearance','monitoring','security','workflow','activity','mobile','updates'].map((key) => <button aria-pressed={section === key} aria-controls={'settings-' + key} id={'settings-tab-' + key} className={section === key ? 'on' : ''} key={key} onClick={() => setSection(key)}>{t('workbench.section_' + key)}</button>)}</div>
+    <Drawer id="settings" icon={Settings} title={t('settings.title')} onClose={onClose}>
+      <div className="settings-body">
+        <div className="settings-tabs" role="group" aria-label={t('settings.title')}>
+          {Object.entries(sections).map(([key, Icon]) => <button aria-pressed={section === key} aria-controls={section === key ? 'settings-' + key : undefined} id={'settings-tab-' + key} className={section === key ? 'on' : ''} key={key}
+            onClick={() => { setSection(key); if (!busy) setStatus(''); }}><Icon size={16} aria-hidden />{t('workbench.section_' + key)}</button>)}
+        </div>
+        <div className="settings-scroll" key={section}>
         {status && <div className="inline-status" role="status">{status}</div>}
 
         {section === 'appearance' && <section className="settings-pane" id="settings-appearance"  aria-labelledby="settings-tab-appearance">
         <div className="field">
           <label>{t('settings.theme')}</label>
           <div className="seg">
-            {themes.map(([v, l]) => (
-              <button key={v} aria-pressed={theme === v} className={theme === v ? 'on' : ''} onClick={() => setTheme(v)}>
-                {l}
-              </button>
-            ))}
+            {themes.map(([v, l]) => {
+              const Icon = themeIcons[v];
+              return <button key={v} aria-pressed={theme === v} className={theme === v ? 'on' : ''} onClick={() => setTheme(v)}>
+                <Icon size={15} aria-hidden />{l}
+              </button>;
+            })}
           </div>
         </div>
 
@@ -145,11 +182,10 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           <label>{t('settings.closeAction')}</label>
           <select
             className="mini"
-            aria-label={t('settings.closeAction')} value={closeAction}
+            aria-label={t('settings.closeAction')} value={closeAction} disabled={!settingsReady || busy}
             onChange={(e) => {
               const v = e.target.value as 'ask' | 'minimize' | 'exit';
-              setCloseAction(v);
-              run(api?.setAppSettings({ closeAction: v }));
+              run(api?.setAppSettings({ closeAction: v }).then((ok) => { if (ok) setCloseAction(v); return ok; }));
             }}
           >
             <option value="ask">{t('settings.caAsk')}</option>
@@ -158,6 +194,15 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           </select>
         </div>
 
+        <div className="field">
+          <label className="appearance-switch">{t('shell.lessGlass')}
+            <input type="checkbox" role="switch" checked={opaque} onChange={(event) => {
+              const enabled = event.target.checked;
+              document.documentElement.dataset.opaque = String(enabled);
+              localStorage.setItem('sc.opaque', enabled ? '1' : '0'); setOpaque(enabled);
+            }} />
+          </label>
+        </div>
         </section>}
         {section === 'monitoring' && <section className="settings-pane" id="settings-monitoring" aria-labelledby="settings-tab-monitoring">
         <div className="field">
@@ -245,20 +290,24 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             <input
               className="mini mono"
               style={{ flex: 1 }}
-              aria-label={t('settings.webhook')} value={webhookUrl}
+              aria-label={t('settings.webhook')} value={webhookUrl} disabled={savedWebhook === null}
               onChange={(e) => setWebhookUrl(e.target.value)}
               placeholder={t('settings.webhookPh')}
             />
             <button
               className="btn"
-              onClick={() => run(api?.webhookSet({ url: webhookUrl.trim() }))}
+              disabled={busy || savedWebhook === null}
+              onClick={() => run(api?.webhookSet({ url: webhookUrl.trim() }).then((ok) => { if (ok) setSavedWebhook(webhookUrl.trim()); return ok; }))}
             >
               {t('workbench.save')}
             </button>
             <button
               className="btn"
-              title={t('settings.webhookTest')}
-              onClick={() => run(api?.webhookSend({ title: 'ServerConsole', body: t('workbench.testAlert') }))}
+              disabled={busy || !savedWebhook || savedWebhook !== webhookUrl.trim()}
+              title={t(savedWebhook === webhookUrl.trim() ? 'settings.webhookTest' : 'shell.saveFirst')}
+              onClick={() => run(api?.webhookSend({ title: 'ServerConsole', body: t('workbench.testAlert') }).then((result) => {
+                if (!result.ok || !result.data) throw new Error(result.error || t('features.notificationNotDelivered'));
+              }), t('features.notificationSent'))}
             >
               {t('settings.webhookTest')}
             </button>
@@ -497,7 +546,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                 onClick={() =>
                   api?.configExport(exportPass).then((r) => {
                     if (r?.ok && r.data) setStatus(t('settings.exportedTo') + ': ' + r.data);
-                    else if (r && !r.ok) setStatus(r.error || t('settings.exportFail')); else setStatus(t('workbench.saved'));
+                    else if (r && !r.ok) setStatus(r.error || t('settings.exportFail')); else setStatus('');
                   }).catch(fail)
                 }
               >
@@ -526,8 +575,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         <div className="field">
           <label>{t('settings.statusTitle')}</label>
           <div className="seg" role="group" aria-label={t('settings.statusTitle')}>
-            <button aria-pressed={!!statusPage?.enabled} className={statusPage?.enabled ? 'on' : ''} onClick={() => { void run(api?.setStatusPage(true)); api?.getAppSettings().then((o) => setStatusPage(o.statusPage || null)).catch(fail); }}>{t('settings.statusOn')}</button>
-            <button aria-pressed={!statusPage?.enabled} className={!statusPage?.enabled ? 'on' : ''} onClick={() => { void run(api?.setStatusPage(false)); api?.getAppSettings().then((o) => setStatusPage(o.statusPage || null)).catch(fail); }}>{t('settings.statusOff')}</button>
+            <button disabled={!settingsReady || busy} aria-pressed={!!statusPage?.enabled} className={statusPage?.enabled ? 'on' : ''} onClick={() => toggleStatus(true)}>{t('settings.statusOn')}</button>
+            <button disabled={!settingsReady || busy} aria-pressed={!statusPage?.enabled} className={!statusPage?.enabled ? 'on' : ''} onClick={() => toggleStatus(false)}>{t('settings.statusOff')}</button>
           </div>
           <div className="note" style={{ marginTop: 4 }}>{t('settings.statusDesc')}</div>
           {statusPage?.running && <>
@@ -560,21 +609,22 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           {update && !update.available && update.checked && <div className="note" style={{ marginBottom: 6 }}>{t('settings.updateUpToDate')}</div>}
           {update?.error && <div role="alert" className="note" style={{ color: 'var(--warn)', marginBottom: 6 }}>{update.error}</div>}
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <button className="btn mini" disabled={!api} onClick={() => (async () => { const r = await api?.checkUpdate(); if (r && r.ok && r.data) setUpdate({ available: r.data.isNew, version: r.data.latest.replace(/^v/, ''), checked: true }); else if (r && !r.ok) throw new Error(r.error || 'check failed'); })()}>{t('settings.updateNow')}</button>
-            {updateSupported && update?.available && !update.downloaded && <button className="btn mini" disabled={!api || update.downloading} onClick={() => run(api?.updateDownload())}>{t('settings.updateDownload')}</button>}
-            {update?.available && <button className="btn mini" onClick={() => void api?.updateInstall()}>{update.downloaded ? t('settings.updateInstallOnQuit') : t('settings.updateOpenPage')}</button>}
+            <button className="btn mini" disabled={!api || busy} onClick={checkUpdates}>{t('settings.updateNow')}</button>
+            {updateSupported && update?.available && !update.downloaded && <button className="btn mini" disabled={!api || busy || update.downloading} onClick={() => run(api?.updateDownload(), '')}>{t('settings.updateDownload')}</button>}
+            {update?.available && <button className="btn mini" disabled={busy} onClick={() => run(api?.updateInstall(), '')}>{update.downloaded && updateSupported ? t('shell.installNow') : t('settings.updateOpenPage')}</button>}
           </div>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-            <input type="checkbox" checked={autoInstall} disabled={!api || !updateSupported} onChange={(e) => { setAutoInstall(e.target.checked); run(api?.setUpdateAutoInstall(e.target.checked)); }} />
+            <input type="checkbox" checked={autoInstall} disabled={!settingsReady || busy || !updateSupported} onChange={(e) => {
+              const next = e.target.checked;
+              run(api?.setUpdateAutoInstall(next).then((value) => { setAutoInstall(value); return value === next; }));
+            }} />
             {t('settings.updateAutoTitle')}
           </label>
           <div className="note" style={{ marginTop: 4 }}>{updateSupported ? t('settings.updateAutoDesc') : t('settings.manualUpdateMac')}</div>
         </div>
         </section>}
-        <button className="btn" style={{ width: '100%' }} onClick={onClose}>
-          {t('settings.close')}
-        </button>
+        </div>
       </div>
-    </>
+    </Drawer>
   );
 }

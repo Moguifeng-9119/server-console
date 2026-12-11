@@ -7,9 +7,20 @@
 [ダウンロード](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![複数サーバーの GPU リソース一覧](assets/screenshots/workbench-light.png)
+
+<details>
+<summary>操作デモを見る</summary>
+
+![操作デモを見る](assets/demo/workflow.gif)
+
+</details>
 
 ## 0.19.0 の更新
+
+- 最大 8 件の実験をステップまたは経過時間で比較できます。設定、アラート、転送の半透明パネルは、マウスやキーボードで幅を調整できます。
 
 - 永続化された学習 Run にコマンド、パラメーター、終了コード、JSONL／テキストの指標、曲線と診断の根拠を保存します。ホームでリソースと実験を切り替えられます。学習指標は30日後に自動削除されます。
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## 検証範囲
 
-最新台帳にコマンド、結果、未検証項目を記録。実 Linux 2台で GPU ストリーム、3収集層、資源カウンター、終了コード7の専用タスクを確認しました。大規模運用、100GB 転送、Slurm/MIG、全 OS インストーラーの保証ではありません。
+検証記録には実機 SSH、デスクトップパッケージ、模擬ホスト 10 台のテスト結果、使用機材、検証範囲を掲載しています。
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 言語とガイド
 
-アプリと README は10言語。機械支援翻訳は母語確認が必要です。リモート出力は原語のまま。以下は旧版の模擬画像です。
+アプリと README は 10 言語に対応しています。機械翻訳の内容は母語話者による確認が必要です。リモートの出力は原文のままです。画面とデモはライトテーマで模擬データを表示しています。
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[実験](assets/screenshots/experiments.png) · [監視履歴](assets/screenshots/history.png) · [設定](assets/screenshots/settings-en.png) · [すべての画面](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

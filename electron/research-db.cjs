@@ -2,7 +2,7 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { z } = require('zod');
-const { redact } = require('./productivity.cjs');
+const { redact } = require('./redaction.cjs');
 const DAY = 86400000;
 const { itemIdSchema: id, timestampSchema: timestamp, runStatusSchema: status, runInputSchema: runSchema, metricPointSchema: pointSchema } = require('./generated/schema.js');
 const terminal = new Set(['succeeded', 'failed', 'stopped']);
@@ -39,11 +39,15 @@ class ResearchDatabase {
       PRIMARY KEY(run_id,name)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS research_progress (
       run_id TEXT PRIMARY KEY REFERENCES research_runs(id) ON DELETE CASCADE,
-      step REAL NOT NULL, changed_at INTEGER NOT NULL, observed_at INTEGER NOT NULL);`);
+      step REAL NOT NULL, changed_at INTEGER NOT NULL, observed_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS research_manifests (
+      id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES research_runs(id) ON DELETE CASCADE,
+      at INTEGER NOT NULL,payload TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS research_manifests_run ON research_manifests(run_id,at DESC);`);
   }
   decode(row) {
     if (!row) return null;
-    return { id: row.id, serverId: row.server_id, workspaceId: row.workspace_id, taskId: row.task_id, name: row.name, command: row.command, cwd: row.cwd, gpu: row.gpu, parameters: JSON.parse(row.parameters), totalSteps: row.total_steps, status: row.status, startedAt: row.started_at, finishedAt: row.finished_at, exitCode: row.exit_code, createdAt: row.created_at, updatedAt: row.updated_at, lastError: row.last_error };
+    return { id: row.id, serverId: row.server_id, workspaceId: row.workspace_id, taskId: row.task_id, name: redact(row.name), command: redact(row.command), cwd: row.cwd, gpu: row.gpu, parameters: redact(JSON.parse(row.parameters)), totalSteps: row.total_steps, status: row.status, startedAt: row.started_at, finishedAt: row.finished_at, exitCode: row.exit_code, createdAt: row.created_at, updatedAt: row.updated_at, lastError: redact(row.last_error) };
   }
   record(runId) {
     if (this.db.prepare('SELECT id FROM research_deleted WHERE id=?').get(id.parse(runId))) throw Object.assign(new Error('Run was deleted'), { code: 'RUN_DELETED' });
@@ -53,7 +57,7 @@ class ResearchDatabase {
   }
   get(runId) {
     const run = this.record(runId);
-    return { ...run, summary: this.db.prepare('SELECT name,value,at,step FROM research_summaries WHERE run_id=? ORDER BY name').all(run.id), events: this.db.prepare('SELECT id,kind,at,evidence FROM research_events WHERE run_id=? ORDER BY at DESC LIMIT 200').all(run.id) };
+    return { ...run, summary: this.db.prepare('SELECT name,value,at,step FROM research_summaries WHERE run_id=? ORDER BY name').all(run.id), events: this.db.prepare('SELECT id,kind,at,evidence FROM research_events WHERE run_id=? ORDER BY at DESC LIMIT 200').all(run.id).map((e) => ({ ...e, evidence: redact(e.evidence) })), manifests: this.db.prepare('SELECT id,at FROM research_manifests WHERE run_id=? ORDER BY at DESC LIMIT 100').all(run.id) };
   }
   create(input) {
     const value = runSchema.parse(input), runId = value.id || crypto.randomUUID(), now = Date.now(), command = redact(value.command);
@@ -61,10 +65,10 @@ class ResearchDatabase {
     if (terminal.has(value.status)) throw new Error('Create an active run before recording its outcome');
     const existing = this.db.prepare('SELECT * FROM research_runs WHERE id=?').get(runId);
     if (existing) {
-      if (existing.server_id !== value.serverId || existing.command !== command || existing.task_id !== (value.taskId || null)) throw new Error('Run identity conflicts with an existing run');
+      if (existing.server_id !== value.serverId || redact(existing.command) !== command || existing.task_id !== (value.taskId || null)) throw new Error('Run identity conflicts with an existing run');
       return this.decode(existing);
     }
-    this.db.prepare('INSERT INTO research_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(runId, value.serverId, value.workspaceId || null, value.taskId || null, value.name, command, value.cwd, value.gpu, JSON.stringify(redact(value.parameters)), value.totalSteps || null, value.status, value.startedAt || null, null, null, now, now, null);
+    this.db.prepare('INSERT INTO research_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(runId, value.serverId, value.workspaceId || null, value.taskId || null, redact(value.name), command, value.cwd, value.gpu, JSON.stringify(redact(value.parameters)), value.totalSteps || null, value.status, value.startedAt || null, null, null, now, now, null);
     return this.record(runId);
   }
   update(input) {
@@ -76,12 +80,22 @@ class ResearchDatabase {
     this.db.prepare('UPDATE research_runs SET status=?,exit_code=?,finished_at=?,updated_at=?,last_error=? WHERE id=?').run(next, code, terminal.has(next) ? timestamp.parse(input.finishedAt ?? run.finishedAt ?? Date.now()) : null, Date.now(), input.error ? redact(String(input.error).slice(0, 4000)) : null, run.id);
     return this.record(run.id);
   }
-  list({ serverId = null, workspaceId = null, limit = 100 } = {}) {
+  list({ serverId = null, workspaceId = null, limit = 100, metric = null, maximum = null, minimum = null } = {}) {
     if (serverId) id.parse(serverId); if (workspaceId) id.parse(workspaceId);
     const conditions = [], parameters = [];
     if (serverId) { conditions.push('server_id=?'); parameters.push(serverId); }
     if (workspaceId) { conditions.push('workspace_id=?'); parameters.push(workspaceId); }
-    return this.db.prepare('SELECT * FROM research_runs' + (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY created_at DESC,id LIMIT ?').all(...parameters, Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)))).map((row) => this.decode(row));
+    if (metric) {
+      z.string().regex(/^[A-Za-z][A-Za-z0-9_./-]{0,79}$/).parse(metric);
+      const clauses = ['s.run_id=research_runs.id', 's.name=?', 's.value IS NOT NULL']; parameters.push(metric);
+      for (const [value, operator] of [[maximum, '<='], [minimum, '>=']]) if (value !== null && value !== undefined) { clauses.push('s.value' + operator + '?'); parameters.push(z.number().finite().parse(value)); }
+      conditions.push("status IN ('succeeded','failed','stopped')", 'EXISTS (SELECT 1 FROM research_summaries s WHERE ' + clauses.join(' AND ') + ')');
+    }
+    const runs = this.db.prepare('SELECT * FROM research_runs' + (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY created_at DESC,id LIMIT ?').all(...parameters, Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)))).map((row) => this.decode(row));
+    const summaries = runs.length ? this.db.prepare('SELECT run_id,name,value,at,step FROM research_summaries WHERE run_id IN (' + runs.map(() => '?').join(',') + ') ORDER BY name').all(...runs.map((run) => run.id)) : [];
+    const byRun = new Map(runs.map((run) => [run.id, []]));
+    for (const { run_id, ...point } of summaries) byRun.get(run_id).push(point);
+    return runs.map((run) => ({ ...run, summary: byRun.get(run.id) }));
   }
   append({ runId, points = [], events = [], observedAt = Date.now() }) {
     const run = this.record(runId);
@@ -130,9 +144,21 @@ class ResearchDatabase {
       SELECT m.at,m.step,m.value,b.min,b.max,b.missing FROM selected b JOIN research_metrics m ON m.seq=b.seq ORDER BY b.x`).all(Number(bounds.lo), width, runId, name, runId, name);
     return { points, total: Number(bounds.n), downsampled: true };
   }
+  manifestSave({ runId, manifest }) {
+    this.record(runId);
+    if (manifest?.format !== 'serverconsole-reproducibility' || manifest.version !== 1 || manifest.runId !== runId) throw new Error('Invalid reproducibility manifest');
+    if (Number(this.db.prepare('SELECT COUNT(*) AS n FROM research_manifests WHERE run_id=?').get(runId).n) >= 100) throw new Error('This run already has 100 environment snapshots');
+    const payload = JSON.stringify(redact(manifest)); if (Buffer.byteLength(payload) > 131072) throw new Error('Reproducibility manifest exceeds 128 KiB');
+    const record = { id: crypto.randomUUID(), at: timestamp.parse(manifest.capturedAt) };
+    this.db.prepare('INSERT INTO research_manifests VALUES(?,?,?,?)').run(record.id, runId, record.at, payload); return record;
+  }
+  manifestGet({ runId, id: manifestId }) {
+    this.record(runId); const row = this.db.prepare('SELECT payload FROM research_manifests WHERE run_id=? AND id=?').get(runId, id.parse(manifestId));
+    if (!row) throw new Error('Reproducibility manifest not found'); return JSON.parse(row.payload);
+  }
   remove(runId) {
     this.record(runId); this.db.exec('BEGIN');
-    try { this.db.prepare('INSERT OR IGNORE INTO research_deleted VALUES(?,?)').run(runId, Date.now()); for (const table of ['research_metrics', 'research_events', 'research_summaries', 'research_progress']) this.db.prepare('DELETE FROM ' + table + ' WHERE run_id=?').run(runId); this.db.prepare('DELETE FROM research_runs WHERE id=?').run(runId); this.db.exec('COMMIT'); }
+    try { this.db.prepare('INSERT OR IGNORE INTO research_deleted VALUES(?,?)').run(runId, Date.now()); for (const table of ['research_metrics', 'research_events', 'research_summaries', 'research_progress', 'research_manifests']) this.db.prepare('DELETE FROM ' + table + ' WHERE run_id=?').run(runId); this.db.prepare('DELETE FROM research_runs WHERE id=?').run(runId); this.db.exec('COMMIT'); }
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
     return true;
   }

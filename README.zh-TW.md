@@ -7,9 +7,20 @@
 [下載](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-0891b2)
+![MIT](https://img.shields.io/badge/license-MIT-252525)
+
+![多部伺服器的 GPU 資源總覽](assets/screenshots/overview.png)
+
+<details>
+<summary>觀看操作示範</summary>
+
+![觀看操作示範](assets/demo/workflow.gif)
+
+</details>
 
 ## 0.19.0 更新
+
+- 依步數或執行時間對齊，最多可同時比較 8 次實驗。設定、警示與傳輸採用淺色半透明抽屜，可拖曳邊緣或用鍵盤調整寬度。
 
 - 持久化訓練 Run 串聯啟動命令、參數、結束碼、JSONL／文字指標、曲線與異常證據。首頁可切換「資源」和「實驗」；訓練指標保留 30 天並自動清理。
 
@@ -66,14 +77,14 @@ npm run test:workflow
 
 ## 驗證與範圍
 
-本版驗證記錄列出命令、結果與待驗項目。兩台真實 Linux 主機已驗證 GPU 流、三類採集、資源計數及退出碼 7 的專用任務；不代表大型叢集、100GB 傳輸、Slurm/MIG 或所有系統安裝均已驗證。
+驗證記錄列出實機 SSH、桌面安裝包與十台模擬主機的測試結果、硬體配置與未驗證項目。
 
 [Current validation ledger](docs/VALIDATION-0.19.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 語言與指南
 
-應用及 README 提供十種語言，機器輔助翻譯仍需母語審校；遠端輸出維持原語言。下方為舊版模擬截圖，不是目前效能證據。
+應用程式及 README 均提供十種語言，機器輔助翻譯仍需母語審校。遠端命令保留原文。截圖與動畫均使用淺色主題及模擬資料。
 
-![GPU overview — historical simulated example](assets/screenshots/gpu-even-0.13.1-en.png)
+[實驗看板](assets/screenshots/experiments.png) · [歷史監控](assets/screenshots/history-zh.png) · [設定](assets/screenshots/settings.png) · [全部截圖](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

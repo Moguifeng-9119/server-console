@@ -47,7 +47,7 @@
   },
   "ki": {
     "hint": "服务器要求交互式认证（如二次验证码）。",
-    "cancelFallback": "取消（回退密码）",
+    "cancelFallback": "取消",
     "submit": "提交"
   },
   "history": {
@@ -242,7 +242,7 @@
     "notifyDone": "完成通知",
     "notifyFail": "失败通知",
     "sound": "失败提示音",
-    "pinned": "传输中已钉住，不会被误关",
+    "pinned": "关闭面板后传输会在后台继续",
     "speed": "瞬时速度",
     "progress": "进度",
     "eta": "剩余",
@@ -528,7 +528,7 @@
     "adding": "加入中…",
     "cancel": "取消",
     "syncMode": "跳过目标已有文件（同步模式）",
-    "syncModeTitle": "仅适用于 rsync 直传；SFTP 中继会忽略此选项",
+    "syncModeTitle": "直传与 SFTP 中继都会保留目标端已有的文件",
     "queuedToast": "已加入互传队列：→ {{dst}}",
     "queuedDetail": "{{n}} 项 → {{dir}}",
     "relayFail": "互传失败",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "ServerConsole 有新版本",
     "updateAvailableBody": "版本 {{version}} 已可安装。打开 设置 → 更新。",
     "updateDownloadedTitle": "更新已下载",
-    "updateDownloadedBody": "退出软件时会自动安装更新。"
+    "updateDownloadedBody": "退出软件时会自动安装更新。",
+    "serverInUse": "这台服务器仍有关联的任务、日志、同步、传输或端口转发。请先停用相关操作，再更改连接目标或删除服务器。"
   },
   "monitor": {
     "title": "历史监控",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "删除此运行记录及本地指标？远程文件和任务会保留。",
     "cleanupPending": "运行记录已删除，日志跟踪设置将在本地存储恢复后同步。",
-    "workspaceUnavailable": "工作区已不存在或属于其他服务器。"
+    "workspaceUnavailable": "工作区已不存在或属于其他服务器。",
+    "compare": "对比运行",
+    "closeComparison": "关闭对比",
+    "compareNote": "最多对比八次运行。时间轴按各自启动后的秒数对齐，缺失数据保持不可用。",
+    "compareMetric": "对比指标",
+    "compareAxis": "对比横轴",
+    "elapsed": "启动后秒数",
+    "finalMetric": "最终指标名称（已结束运行）",
+    "metricMaximum": "指标上限",
+    "applyFilter": "应用筛选",
+    "clearFilter": "清除筛选",
+    "clearSelection": "清空选择",
+    "selectionNote": "可从最近 500 条结果中选择最多八次运行。",
+    "selectComparison": "对比 {{name}}",
+    "checkLaunch": "核对上次启动",
+    "metricMinimum": "最终指标下限"
+  },
+  "shell": {
+    "sidebar": "切换侧边栏",
+    "width": "调整面板宽度",
+    "lessGlass": "降低透明度",
+    "overview": "GPU 资源",
+    "filterTransfer": "搜索文件名、路径或服务器",
+    "filterAlert": "搜索服务器或告警类型",
+    "pending": "正在处理…",
+    "saveFirst": "保存后再发送测试通知",
+    "installNow": "立即重启并安装",
+    "unavailable": "不可用",
+    "failed": "操作失败，请重试",
+    "filter": "筛选",
+    "noOwners": "无进程"
   }
 }

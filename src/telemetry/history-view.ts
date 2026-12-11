@@ -1,6 +1,7 @@
 import type { HistoryResult } from '../types';
 
-export const seriesColors = ['#2877d4', '#079980', '#9866d1', '#c78420', '#cf5d8c', '#56736b', '#4594ba', '#9a7946'];
+export const seriesDashes = [[], [8, 4], [2, 3], [10, 3, 2, 3], [14, 5], [5, 3], [2, 5], [6, 3, 6, 6]];
+export const seriesColors = seriesDashes.map((_, index) => index % 2 ? 'var(--text-faint)' : 'var(--text)');
 export function csvCell(value: unknown): string {
   const text = value == null ? '' : String(value);
   // Spreadsheet formulas can be present in imported server names or labels.

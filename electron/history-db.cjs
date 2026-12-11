@@ -218,8 +218,26 @@ class HistoryDatabase {
   }
 
   usageByUserDays(server, rangeDays) {
-    return this.usageByUser.all(String(server), `-${Math.max(1, Math.min(365, rangeDays))} day`)
+    return this.usageByUser.all(String(server), `-${Math.max(1, Math.min(365, Math.trunc(Number(rangeDays)) || 1)) - 1} day`)
       .map((r) => ({ user: String(r.user), totalMinutes: Number(r.total) || 0, thisServerMinutes: Number(r.thisServer) || 0 }));
+  }
+
+  usageReport(servers, rangeDays) {
+    const labels = new Map(), counts = new Map(), byUser = new Map();
+    for (const { name } of servers) counts.set(name, (counts.get(name) || 0) + 1);
+    for (const { id, name } of servers) labels.set(id, counts.get(name) > 1 ? name + ' (' + id + ')' : name || id);
+    const days = Math.max(1, Math.min(365, Math.trunc(Number(rangeDays)) || 1));
+    const rows = this.db.prepare(`SELECT server, user, SUM(gpu_minutes) AS minutes FROM usage_minutes
+      WHERE day BETWEEN date('now', ?) AND date('now') GROUP BY server, user ORDER BY user, server`).all('-' + (days - 1) + ' day');
+    for (const row of rows) {
+      const label = labels.get(row.server);
+      if (!label) continue;
+      const entry = byUser.get(row.user) || { user: row.user, byServer: Object.create(null), totalMinutes: 0 };
+      entry.byServer[label] = Number(row.minutes);
+      entry.totalMinutes += Number(row.minutes);
+      byUser.set(row.user, entry);
+    }
+    return [...byUser.values()].sort((a, b) => b.totalMinutes - a.totalMinutes);
   }
 
   gap(server, at = Date.now()) {

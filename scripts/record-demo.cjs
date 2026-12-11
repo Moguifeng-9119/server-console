@@ -1,63 +1,132 @@
-// Product illustration, with simulated IPC and a persistent visible caption.
+// Capture the actual production renderer. No SSH, local file browsing or private data.
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright-core');
-const { installFixture, emitSamples } = require('./renderer-fixture.cjs');
+const sharp = require('sharp');
+const { rendererSession } = require('./renderer-session.cjs');
+const { installFixture } = require('./renderer-fixture.cjs');
+const { installProductFixture } = require('./product-fixture.cjs');
 
-async function main() {
-  const root = path.resolve(__dirname, '../dist');
-  const out = path.resolve(__dirname, '../test-artifacts/demo');
-  fs.mkdirSync(out, { recursive: true });
-  const server = http.createServer((req, res) => {
-    try {
-      const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-      const target = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-      const relative = path.relative(root, target);
-      if (relative.startsWith('..') || path.isAbsolute(relative) || !fs.existsSync(target) || !fs.statSync(target).isFile()) { res.writeHead(404); res.end(); return; }
-      res.setHeader('Content-Type', { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(target)] || 'application/octet-stream');
-      fs.createReadStream(target).pipe(res);
-    } catch { res.writeHead(400); res.end(); }
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  let browser;
+const output = path.resolve(__dirname, '../test-artifacts/demo');
+const publish = process.argv.includes('--assets');
+const artifacts = publish ? path.resolve(__dirname, '../assets') : output;
+const screenshots = path.join(artifacts, 'screenshots');
+const gif = path.join(artifacts, 'demo/workflow.gif');
+const viewport = { width: 1440, height: 930 };
+const scenes = [], frames = [], delays = [], errors = [];
+for (const dest of [output, screenshots, path.dirname(gif)]) fs.mkdirSync(dest, { recursive: true });
+
+async function shoot(page, name, delay = 0, stable = true) {
+  if (stable) {
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(320);
+  }
+  const state = await page.evaluate(() => ({
+    light: document.documentElement.dataset.theme === 'light',
+    demo: !!document.querySelector('[data-fixture-caption]')?.offsetHeight,
+    overflow: document.documentElement.scrollWidth > innerWidth,
+    errors: [...document.querySelectorAll('.toast, .monitor-error')].map((node) => node.textContent),
+  }));
+  assert.deepEqual(state, { light: true, demo: true, overflow: false, errors: [] }, JSON.stringify({ name, state }));
+  const image = await page.screenshot({ animations: 'disabled', caret: 'hide', ...(name ? { path: path.join(screenshots, name + '.png') } : {}) });
+  if (name) { scenes.push(name); console.log('Captured ' + name); }
+  if (delay) { frames.push(image); delays.push(delay); }
+}
+
+async function createPage(browser, url, language) {
+  const page = await browser.newPage({ viewport, colorScheme: 'light', locale: language === 'en' ? 'en-US' : language, timezoneId: 'Asia/Shanghai' });
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(installFixture, language);
+  await page.addInitScript(installProductFixture, language);
+  await page.goto(url);
+  await page.waitForFunction(() => !!window.__fixture?.callbacks.onSnapshot);
+  await page.evaluate(() => window.__productSamples.forEach((sample) => window.__fixture.callbacks.onSnapshot(sample)));
+  await page.locator('.resource-card').first().waitFor();
+  await page.locator('.brand-mark').evaluate((img) => img.decode());
+  return page;
+}
+
+async function capture(browser, url) {
+  let page;
   try {
-    const executablePath = [process.env.SC_BROWSER_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && fs.existsSync(p));
-    browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
-    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, recordVideo: { dir: out, size: { width: 1440, height: 1000 } } });
-    const page = await context.newPage(), errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(installFixture);
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
-    await emitSamples(page);
-    await page.waitForSelector('.resource-card');
+    page = await createPage(browser, url, 'zh-CN');
+    await shoot(page, 'overview');
+    await page.locator('.sidebar-foot button').last().click();
+    await shoot(page, 'settings');
+    await page.keyboard.press('Escape');
+    await page.locator('.resource-footer button').first().click();
+    await page.locator('.monitor-chart').waitFor();
+    await shoot(page, 'history-zh');
+    await page.close();
+    page = await createPage(browser, url, 'en');
+    const tab = (n) => page.locator('.tabs button').nth(n).click();
+    const home = () => page.locator('.nav > button').first().click();
+    await shoot(page, 'workbench-light', 2300);
     await page.locator('.resource-toolbar input[type=number]').fill('40');
-    await page.waitForTimeout(4000);
-    await page.screenshot({ path: path.join(out, 'workbench-en.png') });
-    await page.getByRole('button', { name: 'Inspect', exact: true }).first().click();
-    await page.locator('.tabs button').nth(1).click();
-    await page.waitForTimeout(4000);
-    await page.locator('.tabs button').nth(3).click();
-    await page.waitForSelector('.xterm-screen');
-    await page.waitForTimeout(5000);
-    await page.locator('.tabs button').nth(2).click();
-    await page.waitForTimeout(3500);
-    await page.locator('.fm-pane').last().getByRole('checkbox', { name: /test.txt/ }).check();
+    await shoot(page, 'gpu-filter', 1400);
+    await page.locator('.resource-actions button').first().click();
+    await page.waitForSelector('.gpu-list.matrix');
+    await shoot(page, 'gpu-matrix', 1750);
+    await page.locator('.gpu-model-heading').locator('..').getByRole('button', { name: require('../src/i18n/locales/en.json').workbench.detailed, exact: true }).click();
+    await shoot(page, 'gpu-panel');
+    await tab(1); await page.waitForSelector('.proc tbody tr');
+    await shoot(page, 'processes');
+    await tab(4); await page.waitForSelector('.monitor-chart');
+    await page.locator('.monitor-ranges button').nth(1).click();
+    await page.waitForSelector('.monitor-chart');
+    await shoot(page, 'history', 1900);
+    await tab(3); await page.waitForSelector('.xterm-screen');
+    await shoot(page, 'terminal');
+    await tab(2); await page.waitForSelector('.fm-table');
+    const item = page.locator('.fm-pane').last().getByRole('checkbox', { name: /encoder-v6/ });
+    await item.check();
+    await shoot(page, 'files-en', 1650);
     await page.locator('.fm-toolbar').getByRole('button', { name: 'Server relay', exact: true }).click();
     await page.waitForSelector('.relay-dialog');
-    await page.waitForTimeout(3500);
-    await page.screenshot({ path: path.join(out, 'relay-en.png') });
+    await shoot(page, 'relay-en');
     await page.keyboard.press('Escape');
     await page.locator('.transfer-entry').click();
-    await page.waitForTimeout(5000);
-    await page.screenshot({ path: path.join(out, 'transfer-en.png') });
+    await page.waitForSelector('.td-task');
+    await shoot(page, 'transfer-en', 800);
+    for (let i = 1; i <= 10; i++) {
+      await page.evaluate((step) => window.__productTasks.slice(0, 2).forEach((job, k) => {
+        window.__fixture.callbacks.onTransferUpdate({ ...job, transferred: job.transferred + Math.round(job.size * step * (k ? .014 : .025)) });
+      }), i);
+      await shoot(page, null, i === 10 ? 950 : 90, false);
+    }
+    await page.keyboard.press('Escape');
+    await home();
+    await page.locator('.home-view-switch button').last().click();
+    await page.waitForSelector('.training-chart canvas');
+    await shoot(page, 'experiments', 2400);
+    await page.locator('.home-view-switch button').first().click();
+    await page.locator('.sidebar-foot button').last().click();
+    await shoot(page, 'settings-en', 1600);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 940, height: 890 });
+    await shoot(page, 'workbench-narrow');
     assert.deepEqual(errors, []);
-    const video = page.video();
-    await context.close();
-    await video.saveAs(path.join(out, 'workflow.webm'));
-    fs.writeFileSync(path.join(out, 'receipt.json'), JSON.stringify({ at: new Date().toISOString(), version: require('../package.json').version, scope: 'simulated product illustration; no real SSH or user data', scenes: ['GPU memory filter', 'process owner', 'terminal', 'files', 'server relay', 'resume verification progress'], errors }, null, 2));
-    console.log('Demo saved to test-artifacts/demo/workflow.webm');
-  } finally { if (browser) await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+  } catch (error) {
+    console.error(errors);
+    if (page && !page.isClosed()) await page.screenshot({ path: path.join(output, 'failure.png') });
+    throw error;
+  } finally { if (page && !page.isClosed()) await page.close(); }
+}
+
+async function main() {
+  await rendererSession(capture);
+  const { width, height } = viewport;
+  const pixels = await Promise.all(frames.map((png) => sharp(png).removeAlpha().raw().toBuffer()));
+  await sharp(Buffer.concat(pixels), { raw: { width, height: height * pixels.length, pageHeight: height, channels: 3 } })
+    .gif({ loop: 0, delay: delays, effort: 7, colours: 96, dither: 0 }).toFile(gif);
+  const info = await sharp(gif, { animated: true }).metadata();
+  assert.equal(info.pages, frames.length);
+  assert.equal(info.pageHeight, height);
+  const receipt = { at: new Date().toISOString(), version: require('../package.json').version, scope: 'production renderer with simulated data', scenes,
+    frames: info.pages, seconds: delays.reduce((a,b) => a + b, 0) / 1000, bytes: fs.statSync(gif).size, errors };
+  fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify(receipt, null, 2));
+  console.log(receipt);
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });

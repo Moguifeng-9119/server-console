@@ -215,7 +215,7 @@
     "notifyDone": "Notificar al finalizar",
     "notifyFail": "Notificar errores",
     "sound": "Sonido de error",
-    "pinned": "Fijado durante la transferencia",
+    "pinned": "Las transferencias continúan en segundo plano",
     "method": "Método",
     "recentFiles": "Archivos recientes ({{done}}{{sep}}{{total}})",
     "recentFilesFilter": "Filtrar archivos recientes de esta tarea…",
@@ -449,7 +449,7 @@
   },
   "ki": {
     "hint": "El servidor requiere autenticación interactiva (por ejemplo, 2FA/MFA token).",
-    "cancelFallback": "Cancelar (regreso a la contraseña)",
+    "cancelFallback": "Cancelar",
     "submit": "Submit"
   },
   "history": {
@@ -555,7 +555,7 @@
     "adding": "Queuing...",
     "cancel": "Cancelar",
     "syncMode": "Skip existing target files (sync mode)",
-    "syncModeTitle": "Solo rsync directo; se ignora en retransmisión SFTP",
+    "syncModeTitle": "Conservar archivos existentes en transferencias directas y SFTP",
     "queuedToast": "Relay queued: → {{dst}}",
     "queuedDetail": "{{n}} artículos → {{dir}}",
     "relayFail": "Relay falló",
@@ -771,7 +771,8 @@
     "updateAvailableTitle": "Hay una actualización de ServerConsole",
     "updateAvailableBody": "La versión {{version}} está lista para instalar. Abre Ajustes → Actualizaciones.",
     "updateDownloadedTitle": "Actualización descargada",
-    "updateDownloadedBody": "La actualización se instala automáticamente al salir de la aplicación."
+    "updateDownloadedBody": "La actualización se instala automáticamente al salir de la aplicación.",
+    "serverInUse": "Detén las tareas, los registros activos, la sincronización, las transferencias o los reenvíos de puertos antes de cambiar o eliminar este servidor."
   },
   "monitor": {
     "title": "Historial de monitorización",
@@ -1088,6 +1089,36 @@
     },
     "confirmDelete": "¿Eliminar esta ejecución y sus métricas locales? Se conservan los archivos y tareas remotos.",
     "cleanupPending": "Ejecución eliminada. El seguimiento se sincronizará al recuperarse el almacenamiento local.",
-    "workspaceUnavailable": "El espacio de trabajo no existe o pertenece a otro servidor."
+    "workspaceUnavailable": "El espacio de trabajo no existe o pertenece a otro servidor.",
+    "compare": "Comparar ejecuciones",
+    "closeComparison": "Cerrar comparación",
+    "compareNote": "Compara hasta ocho ejecuciones. El tiempo se alinea por segundos desde cada inicio. Los datos ausentes siguen sin estar disponibles.",
+    "compareMetric": "Métrica de comparación",
+    "compareAxis": "Eje de comparación",
+    "elapsed": "Segundos transcurridos",
+    "finalMetric": "Métrica final (ejecuciones terminadas)",
+    "metricMaximum": "Valor máximo",
+    "applyFilter": "Aplicar filtro",
+    "clearFilter": "Borrar filtro",
+    "clearSelection": "Borrar selección",
+    "selectionNote": "Selecciona hasta ocho de los 500 resultados más recientes.",
+    "selectComparison": "Comparar {{name}}",
+    "checkLaunch": "Comprobar el último inicio",
+    "metricMinimum": "Valor final mínimo"
+  },
+  "shell": {
+    "sidebar": "Alternar barra lateral",
+    "width": "Ajustar ancho del panel",
+    "lessGlass": "Reducir transparencia",
+    "overview": "Recursos GPU",
+    "filterTransfer": "Buscar archivo, ruta o servidor",
+    "filterAlert": "Buscar servidor o tipo de alerta",
+    "pending": "En curso…",
+    "saveFirst": "Guarda antes de enviar una prueba",
+    "installNow": "Reiniciar e instalar",
+    "unavailable": "No disponible",
+    "failed": "Error de operación. Vuelve a intentarlo.",
+    "filter": "Filtros",
+    "noOwners": "Sin procesos"
   }
 }
