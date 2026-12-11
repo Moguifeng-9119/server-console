@@ -113,7 +113,7 @@ async function main() {
   assert.strictEqual(upEmpty.size, 0, '0 字节文件落盘为空');
   ok('3MB 文件 + 0 字节文件均一致');
 
-  // ===== 3. 上传目录树（流式，含嵌套/空文件/中文名/悬空链接跳过） =====
+  // ===== 3. 上传目录树（流式，含嵌套/空文件/中文名） =====
   STEP('上传目录树');
   const treeSrc = path.join(local, 'tree');
   fs.mkdirSync(path.join(treeSrc, 'nested/deep'), { recursive: true });
@@ -122,24 +122,40 @@ async function main() {
   await fsp.writeFile(path.join(treeSrc, 'nested/b.bin'), makeBuf(1024 * 300));
   await fsp.writeFile(path.join(treeSrc, 'nested/deep/中文文件.txt'), '中文内容');
   await fsp.writeFile(path.join(treeSrc, 'nested/deep/zero.bin'), Buffer.alloc(0));
-  try {
-    await fsp.symlink(path.join(treeSrc, 'not-exists'), path.join(treeSrc, 'dangling'));
-  } catch {
-    /* Windows 无权限时忽略 */
-  }
   const [tTree] = tm.addMany([
     { kind: 'upload', serverId: 'a', name: 'tree', srcLocal: treeSrc, dstRemote: '/up/tree', size: 0, groupId: 'g2' },
   ]);
   const rTree = await waitTask(tm, tTree.id);
   assert.strictEqual(rTree.status, 'done', `目录上传失败：${rTree.error}`);
-  assert.strictEqual(rTree.filesDone, 4, '应传输 4 个文件（悬空链接跳过）');
+  assert.strictEqual(rTree.filesDone, 4, '应传输 4 个常规文件');
   assert.strictEqual(rTree.direct, false);
   const remoteTree = await readTree(path.join(rootA, 'up/tree'));
   assert.strictEqual(remoteTree['a.txt'].toString(), 'alpha');
   assert.strictEqual(remoteTree['nested/b.bin'].length, 1024 * 300);
   assert.strictEqual(remoteTree['nested/deep/中文文件.txt'].toString(), '中文内容');
   assert.strictEqual(remoteTree['nested/deep/zero.bin'].length, 0);
+  assert.deepStrictEqual(remoteTree, await readTree(treeSrc));
+  assert.ok((await fsp.stat(path.join(rootA, 'up/tree/emptydir'))).isDirectory());
   ok('树内容逐字节一致（含中文/空文件/空目录）');
+
+  // An incomplete directory must never be reported as a successful copy.
+  const linked = path.join(local, 'linked');
+  await fsp.mkdir(linked);
+  let canLink = true;
+  try {
+    await fsp.symlink(path.join(linked, 'not-exists'), path.join(linked, 'dangling'));
+  } catch (error) {
+    if (process.platform !== 'win32' || !['EPERM', 'EACCES'].includes(error.code)) throw error;
+    canLink = false;
+  }
+  if (canLink) {
+    const [task] = tm.addMany([{ kind: 'upload', serverId: 'a', name: 'linked', srcLocal: linked, dstRemote: '/up/linked', size: 0, groupId: 'g-link' }]);
+    const result = await waitTask(tm, task.id);
+    assert.strictEqual(result.status, 'error');
+    assert.match(result.error, /symbolic link.*dangling/);
+    await assert.rejects(fsp.lstat(path.join(rootA, 'up/linked/dangling')), { code: 'ENOENT' });
+    ok('Directory with a dangling symlink rejected without following the link');
+  } else console.log('   SKIP Windows symlink creation requires privileges');
 
   // ===== 4. 下载目录树 =====
   STEP('下载目录树');
@@ -151,7 +167,8 @@ async function main() {
   assert.strictEqual(rDl.status, 'done', `目录下载失败：${rDl.error}`);
   const localTree = await readTree(dlDir + '/tree');
   assert.deepStrictEqual(Object.keys(localTree).sort(), Object.keys(remoteTree).sort(), '下载树与远端一致');
-  assert.ok(localTree['a.txt'].equals(remoteTree['a.txt']));
+  assert.deepStrictEqual(localTree, remoteTree);
+  assert.ok((await fsp.stat(path.join(dlDir, 'tree/emptydir'))).isDirectory());
   ok('下载树与远端逐字节一致');
 
   // ===== 5. 队列控制：并发 1 下排队 → 暂停 → 取消 → 续传 =====
