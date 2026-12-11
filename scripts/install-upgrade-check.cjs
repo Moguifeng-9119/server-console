@@ -11,7 +11,7 @@ const { pipeline } = require('node:stream/promises');
 const { _electron } = require('playwright-core');
 const run = promisify(execFile);
 const root = path.resolve(__dirname, '..');
-const previous = { version: '0.19.0', sha256: '0ff068b00d803b5c41b290dc080afc98bba388ab31259dab2b53bf0f9dc4dacd' };
+const previous = { version: '0.20.0', sha256: 'e8acb35afa0ba38b19c0081314e7932e785d96eafd5837de458daf32b726d018' };
 async function hash(file) {
   const digest = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) digest.update(chunk);

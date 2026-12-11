@@ -68,7 +68,8 @@ interface Api {
   snippetsList: () => Promise<Array<{ id: string; name: string; cmd: string }>>;
   snippetsSet: (list: Array<{ id: string; name: string; cmd: string }>) => Promise<boolean>;
 
-  webhookGet: () => Promise<{ url: string }>;
+  webhookGet: () => Promise<{ configured: boolean; endpoint: string; sessionOnly?: boolean; locked?: boolean }>;
+  webhookQueue: (payload: { id: string; serverId: string; title: string; body: string }) => Promise<IpcResult<boolean>>;
   webhookSet: (o: { url: string }) => Promise<boolean>;
   webhookSend: (payload: { title: string; body: string }) => Promise<IpcResult<boolean>>;
 
@@ -101,6 +102,7 @@ interface Api {
   historySave: (map: Record<string, HistoryPoint[]>) => Promise<boolean>;
   historyQuery: (query: HistoryQuery) => Promise<HistoryResult>;
   onHistoryError: (cb: (data: { error: string }) => void) => () => void;
+  onTelemetryReset?: (cb: (serverId: string) => void) => () => void;
   onSnapshot: (cb: (s: SnapshotPayload) => void) => () => void;
     onStatus: (cb: (s: { id: string; status: string; error: string; lane?: string; laneHealth?: Record<string, { healthy: boolean }>; gpuProcessesAvailable?: boolean }) => void) => () => void;
 

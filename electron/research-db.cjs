@@ -8,8 +8,8 @@ const { itemIdSchema: id, timestampSchema: timestamp, runStatusSchema: status, r
 const terminal = new Set(['succeeded', 'failed', 'stopped']);
 
 class ResearchDatabase {
-  constructor(db) {
-    this.db = db;
+  constructor(db, notifications = null) {
+    this.db = db; this.notifications = notifications;
     db.exec(`CREATE TABLE IF NOT EXISTS research_runs (
       id TEXT PRIMARY KEY, server_id TEXT NOT NULL, workspace_id TEXT, task_id TEXT,
       name TEXT NOT NULL, command TEXT NOT NULL, cwd TEXT NOT NULL, gpu TEXT NOT NULL,
@@ -97,7 +97,7 @@ class ResearchDatabase {
     for (const { run_id, ...point } of summaries) byRun.get(run_id).push(point);
     return runs.map((run) => ({ ...run, summary: byRun.get(run.id) }));
   }
-  append({ runId, points = [], events = [], observedAt = Date.now() }) {
+  append({ runId, points = [], events = [], observedAt = Date.now(), deliveryPlan = null }) {
     const run = this.record(runId);
     const observed = timestamp.parse(observedAt);
     if (!Array.isArray(points) || points.length > 10000 || !Array.isArray(events) || events.length > 1000) throw new Error('Training batch limit exceeded');
@@ -115,13 +115,18 @@ class ResearchDatabase {
       }
       for (const event of events) {
         const kind = z.enum(['oom', 'nan', 'no-progress', 'disk-full', 'gpu-idle']).parse(event.kind);
-        this.db.prepare('INSERT OR IGNORE INTO research_events VALUES(?,?,?,?,?,?)').run(crypto.randomUUID(), run.id, kind, timestamp.parse(event.at), redact(z.string().max(2000).parse(event.evidence)), z.string().min(1).max(300).parse(event.sourceId));
+        const eventId = crypto.randomUUID(), at = timestamp.parse(event.at), evidence = redact(z.string().max(2000).parse(event.evidence));
+        const inserted = this.db.prepare('INSERT OR IGNORE INTO research_events VALUES(?,?,?,?,?,?)').run(eventId, run.id, kind, at, evidence, z.string().min(1).max(300).parse(event.sourceId));
+        if (inserted.changes && deliveryPlan && this.notifications) {
+          this.notifications.enqueue({ ...deliveryPlan, event: { id: eventId, serverId: run.serverId, runId: run.id, at,
+            type: 'training-anomaly', title: run.name + ' · ' + kind, body: evidence } });
+        }
       }
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     return { added };
   }
-  diagnose({ runId, at, filesystems = [], physicalCwd = null }) {
+  diagnose({ runId, at, filesystems = [], physicalCwd = null, deliveryPlan = null }) {
     const run = this.record(runId), now = timestamp.parse(at);
     if (run.status !== 'running') return { added: 0 };
     const events = [], progress = this.db.prepare('SELECT * FROM research_progress WHERE run_id=?').get(run.id);
@@ -130,7 +135,7 @@ class ResearchDatabase {
     const cwd = typeof physicalCwd === 'string' && physicalCwd.startsWith('/') ? path.posix.normalize(physicalCwd) : null;
     const mount = cwd ? filesystems.filter((m) => typeof m.mount === 'string' && m.mount.startsWith('/') && (m.mount === '/' || cwd === m.mount || cwd.startsWith(m.mount.replace(/\/$/, '') + '/'))).sort((a, b) => b.mount.length - a.mount.length)[0] : null;
     if (mount && Number.isFinite(mount.percent) && mount.percent >= 95 && Number.isFinite(mount.available) && mount.available >= 0) events.push({ kind: 'disk-full', at: now, sourceId: 'disk:' + crypto.createHash('sha256').update(mount.mount).digest('hex').slice(0, 24) + ':' + Math.floor(now / 3600000), evidence: `Physical working directory ${cwd}; filesystem ${mount.mount} is ${mount.percent}% used, ${mount.available} bytes available, observed ${new Date(now).toISOString()}. Threshold: 95%.`.slice(0, 2000) });
-    return this.append({ runId: run.id, events });
+    return this.append({ runId: run.id, events, deliveryPlan });
   }
   metrics({ runId, name, axis = 'time', limit = 5000 }) {
     this.record(runId); z.string().max(80).parse(name);

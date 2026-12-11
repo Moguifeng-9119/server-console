@@ -73,6 +73,21 @@ function installProductFixture(language) {
     },
     workbenchRequest: (request) => {
       let data = [];
+      if (request.operation === 'notificationList') data = [
+        ['fake1', 'Vision encoder · ViT-B', 'Validation loss reached 0.328', 'delivered'],
+        ['fake2', 'ResNet · baseline', 'Training complete · Exit code 0', 'delivered'],
+        ['fake3', 'GPU 3 · NVIDIA A800', '73.5 GiB available for 15 min', 'retrying'],
+        ['fake4', 'Linear probe', 'Evaluation complete · Accuracy 94.1%', 'delivered'],
+      ].map(([serverId, title, body, status], i) => {
+        const at = now - 60000 - i * 80000, error = status === 'delivered' ? '' : 'Webhook HTTP 503';
+        return { id: 'entry-' + i, serverId, channel: i === 1 ? 'remote' : 'workbench', title, body, status, at, error,
+          retryable: !!error, nextAt: error ? now + 60000 : null, updated: at, history: [{ at, error, status }] };
+      });
+      if (request.operation === 'sourceGet') data = { mode: 'headless', gatewayId: 'fake4', remoteId: 'atlas', port: 9187, configured: true, alertsManaged: true, lastAt: now };
+      if (request.operation === 'envList') data = [];
+      if (request.operation === 'system') data = { platform: 'Linux', at: now, filesystems: [{ mount: '/home/lab', device: '/dev/nvme0n1', percent: 47, available: 1.86 * 1024 ** 4 }],
+        inodes: [{ mount: '/home/lab', percent: 7 }], disks: [{ device: 'nvme0n1', readBytesPerSecond: 180 * MiB, writeBytesPerSecond: 35 * MiB, busyPercent: 18 }],
+        networks: [{ device: 'eth0', receiveBytesPerSecond: 80 * MiB, transmitBytesPerSecond: 45 * MiB }], capabilities: { containers: ['docker'], procfs: true, ratesReady: true } };
       if (request.operation === 'gpuProcesses') {
         const host = samples.find((item) => item.id === request.serverId);
         data = { at: now, pmon: true, apps: true, rows: host.gpus.flatMap((gpu) => gpu.procs.map((proc) => ({

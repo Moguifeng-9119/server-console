@@ -18,6 +18,7 @@ async function verify(browser, url) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce' });
   const errors = [];
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(30000);
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     await page.addInitScript(installFixture, 'en'); await page.addInitScript(simulatedIpc); await page.goto(url);

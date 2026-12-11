@@ -2,12 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
 const { HistoryStore } = require('../electron/history-store.cjs');
-const { GPU_CMD, parseGpuCsv } = require('../electron/monitoring/gpu-poller.cjs');
-const { SYS_CMD, parseSystem } = require('../electron/monitoring/system-collector.cjs');
-const run = promisify(execFile);
+const { headlessAlerts } = require('../electron/monitoring/headless-alerts.cjs');
+const { collectViaSSH, buildSample } = require('../electron/monitoring/headless-sample.cjs');
 
 function normalizeConfig(value) {
   if (!value || !Array.isArray(value.servers) || !value.servers.length || value.servers.length > 100) throw new Error('Configure between 1 and 100 trusted SSH aliases');
@@ -19,7 +16,7 @@ function normalizeConfig(value) {
   });
   const port = Number(value.port ?? 9187); if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid listening port');
   const host = String(value.host || '127.0.0.1'); if (!/^[A-Za-z0-9.:[\]-]+$/.test(host)) throw new Error('Invalid listening host');
-  return { servers, port, host, intervalMs: Math.max(5000, Math.min(60000, Number(value.intervalMs) || 10000)) };
+  return { servers, port, host, intervalMs: Math.max(5000, Math.min(60000, Math.round(Number(value.intervalMs)) || 10000)) };
 }
 
 function tokenMatches(header, token) {
@@ -27,37 +24,58 @@ function tokenMatches(header, token) {
   return crypto.timingSafeEqual(crypto.createHash('sha256').update(supplied).digest(), crypto.createHash('sha256').update(token).digest());
 }
 
-async function collectViaSSH(server) {
-  const command = "printf '__SC_GPU__\\n'; " + GPU_CMD + "; printf '__SC_SYS__\\n'; " + SYS_CMD;
-  const { stdout } = await run('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', server.alias, command], { windowsHide: true, timeout: 20000, maxBuffer: 2 * 1024 * 1024 });
-  const separator = stdout.indexOf('__SC_SYS__'); if (separator < 0) throw new Error('Unsupported SSH monitoring response');
-  return { gpus: parseGpuCsv(stdout.slice(0, separator).replace('__SC_GPU__', '')), system: stdout.slice(separator + '__SC_SYS__'.length) };
-}
-
-async function createHeadlessMonitor({ config, token, directory, collect = collectViaSSH, history = null }) {
+async function createHeadlessMonitor({ config, token, directory, collect = collectViaSSH, history = null, endpoint = null, deliver, onError = (error) => process.stderr.write('Collector: ' + String(error.message || error) + '\n') }) {
   const settings = normalizeConfig(config);
-  if (typeof token !== 'string' || Buffer.byteLength(token) < 32) throw new Error('SC_MONITOR_TOKEN must contain at least 32 bytes');
-  const store = history || new HistoryStore(directory, () => {}), snapshots = new Map(), previousCpu = new Map(), busy = new Set();
-  let closing = false, activeQueries = 0, nextServer = 0;
-  const poll = async () => {
-    const ordered = settings.servers.slice(nextServer).concat(settings.servers.slice(0, nextServer));
-    nextServer = (nextServer + 4) % settings.servers.length;
-    for (const server of ordered) {
-      if (closing || busy.size >= 4 || busy.has(server.id)) continue;
-      busy.add(server.id);
-      void (async () => {
-        try {
-          const response = await collect(server); if (closing) return;
-          const system = parseSystem(response.system, previousCpu.get(server.id)); previousCpu.set(server.id, system.cpuSample);
-          const snapshot = { ...system, id: server.id, name: server.name, status: 'online', gpus: response.gpus, collectedAt: Date.now() };
-          snapshots.set(server.id, snapshot);
-          try { await store.request('snapshot', snapshot); }
-          catch { snapshots.set(server.id, { ...snapshot, historyStatus: 'error' }); }
-        } catch {
-          if (!closing) { const at = Date.now(); snapshots.set(server.id, { id: server.id, name: server.name, status: 'error', gpus: [], collectedAt: at }); previousCpu.delete(server.id); await store.request('gap', { server: server.id, at }).catch(() => {}); }
-        } finally { busy.delete(server.id); }
-      })();
+  if (typeof token !== 'string' || !/^[!-~]{32,512}$/.test(token)) throw new Error('SC_MONITOR_TOKEN must contain at least 32 bytes, using visible ASCII without spaces');
+  const store = history || new HistoryStore(directory, onError), snapshots = new Map(), previous = new Map(), busy = new Set();
+  const nextAt = new Map(), active = new Set();
+  let alerts = null;
+  try {
+    if (config.rules?.length || config.watches?.length || fs.existsSync(path.join(directory, 'collector-alerts.json'))) {
+      alerts = await headlessAlerts({ directory, servers: settings.servers, rules: config.rules, watches: config.watches, endpoint, store, deliver, onError });
     }
+  } catch (error) { await store.close(); throw error; }
+  let closing = false, activeQueries = 0, nextServer = 0;
+  const sample = async (server) => {
+    let current;
+    try {
+      const response = await collect(server);
+      if (closing) return;
+      current = buildSample(server, response, previous.get(server.id), settings.intervalMs);
+      previous.set(server.id, current);
+    } catch {
+      if (closing) return;
+      previous.delete(server.id);
+      current = { snapshot: { id: server.id, name: server.name, status: 'offline', gpus: [], processes: [], gpuProcessesAvailable: false, collectedAt: Date.now() } };
+    }
+    const snapshot = current.snapshot;
+    snapshots.set(server.id, snapshot);
+    try { alerts?.observe(snapshot); } catch (error) { snapshot.alertStatus = 'error'; onError(error); }
+    try {
+      if (snapshot.status === 'offline') await store.request('gap', { server: server.id, at: snapshot.collectedAt });
+      else await store.request('snapshot', { ...snapshot, resources: current.resources });
+    } catch (error) { snapshot.historyStatus = 'error'; onError(error); }
+  };
+  // Fill freed slots immediately. Large host lists must not wait one entire
+  // collection interval for every group of four.
+  const pump = () => {
+    if (closing) return;
+    for (let i = 0; i < settings.servers.length && busy.size < 4; i++) {
+      const server = settings.servers[nextServer];
+      nextServer = (nextServer + 1) % settings.servers.length;
+      if (busy.has(server.id) || (nextAt.get(server.id) || 0) > Date.now()) continue;
+      busy.add(server.id); nextAt.set(server.id, Date.now() + settings.intervalMs);
+      const work = sample(server).catch(onError).finally(() => {
+        busy.delete(server.id); active.delete(work);
+        if (!closing) queueMicrotask(pump);
+      });
+      active.add(work);
+    }
+  };
+  const poll = async () => {
+    for (const s of settings.servers) if (!busy.has(s.id)) nextAt.delete(s.id);
+    pump();
+    await Promise.all([...active]);
   };
   const server = http.createServer(async (request, response) => {
     const send = (status, value) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); response.end(JSON.stringify(value)); };
@@ -69,10 +87,28 @@ async function createHeadlessMonitor({ config, token, directory, collect = colle
     try {
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname === '/api/servers') { send(200, settings.servers.map((host) => snapshots.get(host.id) || { id: host.id, name: host.name, status: 'connecting', gpus: [] })); return; }
+      if (url.pathname === '/api/v1/observation' || url.pathname === '/api/events' || url.pathname === '/api/usage') {
+        const id = url.searchParams.get('serverId');
+        const target = settings.servers.find((s) => s.id === id);
+        if (!target) { send(404, { error: 'Unknown monitored server' }); return; }
+        if (url.pathname === '/api/usage') {
+          const rangeDays = Number(url.searchParams.get('rangeDays') || '30');
+          if (!Number.isInteger(rangeDays) || rangeDays < 1 || rangeDays > 365) { send(400, { error: 'Invalid range' }); return; }
+          send(200, await store.request('usageReport', { servers: [target], rangeDays })); return;
+        }
+        const events = await store.request('notificationList', { serverId: id, limit: url.pathname === '/api/events' ? 200 : 20 });
+        if (url.pathname === '/api/events') { send(200, events); return; }
+        const snapshot = snapshots.get(id) || { id, name: target.name, status: 'connecting', gpus: [] };
+        send(200, { version: 1, serverId: id, generatedAt: Date.now(), intervalMs: settings.intervalMs, snapshot,
+          resources: previous.get(id)?.resources || null, alertsManaged: !!alerts?.owns(id), events });
+        return;
+      }
       if (url.pathname === '/api/history') {
         const id = url.searchParams.get('serverId'), range = Number(url.searchParams.get('rangeMs') || 3600000);
         if (!settings.servers.some((host) => host.id === id) || ![1800000, 3600000, 43200000, 86400000, 7 * 86400000].includes(range)) { send(400, { error: 'Invalid history range/server' }); return; }
-        const at = Date.now(), device = String(url.searchParams.get('device') || 'all').slice(0, 200), metric = String(url.searchParams.get('metric') || 'util').slice(0, 100);
+        const at = Number(url.searchParams.get('end') || Date.now());
+        if (!Number.isSafeInteger(at) || at < 1 || at > Date.now() + 60000) { send(400, { error: 'Invalid history end time' }); return; }
+        const device = String(url.searchParams.get('device') || 'all').slice(0, 200), metric = String(url.searchParams.get('metric') || 'util').slice(0, 100);
         send(200, await store.request('query', { serverId: id, device, metric, rangeMs: range, end: at })); return;
       }
       send(404, { error: 'Unknown endpoint' });
@@ -81,9 +117,15 @@ async function createHeadlessMonitor({ config, token, directory, collect = colle
   });
   server.requestTimeout = 10000; server.headersTimeout = 10000; server.maxConnections = 32;
   try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(settings.port, settings.host, () => { server.removeListener('error', reject); resolve(true); }); }); }
-  catch (error) { await store.close(); throw error; }
-  const timer = setInterval(() => void poll(), settings.intervalMs); timer.unref(); await poll();
-  return { server, poll, snapshots, async close() { closing = true; clearInterval(timer); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); const end = Date.now() + 21000; while (busy.size && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25)); await store.close(); } };
+  catch (error) { await alerts?.close(); await store.close(); throw error; }
+  const timer = setInterval(pump, 250); timer.unref(); pump();
+  return { server, poll, snapshots, async close() {
+    if (closing) return;
+    closing = true; clearInterval(timer);
+    await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
+    await Promise.allSettled([...active]);
+    try { await alerts?.close(); } finally { await store.close(); }
+  } };
 }
 
 if (require.main === module) {
@@ -93,7 +135,9 @@ if (require.main === module) {
   else {
     Promise.resolve().then(async () => {
       const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      const monitor = await createHeadlessMonitor({ config, directory, token: process.env.SC_MONITOR_TOKEN });
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const monitor = await createHeadlessMonitor({ config, directory, token: process.env.SC_MONITOR_TOKEN,
+        endpoint: { url: process.env.SC_MONITOR_WEBHOOK, adapter: process.env.SC_MONITOR_ADAPTER } });
       process.stdout.write('Headless monitoring listening at ' + (config.host || '127.0.0.1') + ':' + monitor.server.address().port + '\n');
       let stopping = false; const stop = () => { if (stopping) return; stopping = true; void monitor.close().then(() => { process.exitCode = 0; }, () => { process.exitCode = 1; }); };
       process.on('SIGINT', stop); process.on('SIGTERM', stop);

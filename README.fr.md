@@ -18,7 +18,9 @@
 
 </details>
 
-## Nouveautés de 0.20.0
+## Nouveautés de 0.21.0
+
+- Choisissez SSH direct ou un [collecteur permanent](docs/HEADLESS-MONITOR.md) comme source. Consultez les [envois](assets/screenshots/deliveries.png) et les tentatives Webhook et Feishu dans les alertes.
 
 - Consultez les processus GPU par utilisateur, mémoire et charge. Ouvrez une exécution vérifiée, exportez son environnement en JSON ou consultez MLflow en lecture seule par SSH.
 
@@ -40,7 +42,7 @@
 
 - Diagnostic et sauvegarde de configuration sans identifiants pour récupération et migration. Webhooks HTTPS facultatifs, désactivés par défaut. Collecteur sans interface démarré séparément pour garder l’historique bureau fermé.
 
-[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Démarrage
 
@@ -81,7 +83,7 @@ npm run test:workflow
 
 Le bilan de validation détaille les essais SSH réels, les paquets de bureau et une simulation de dix serveurs, avec le matériel et les limites des essais.
 
-[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Langues et guides
 

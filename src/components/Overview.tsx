@@ -79,6 +79,7 @@ function LiveServerCard({ base, min, model, query, onOpen, onHistory }: { base: 
   const available = s.gpus.filter((g) => isFreshGpu(g, refreshMs, sampleNow)).map(freeGiB).filter(Number.isFinite);
   const name = [...new Set(s.gpus.map((g) => g.name.replace(/^NVIDIA /, '')))].join(' / ');
   const health = s.monitoring?.laneHealth as Record<string, { healthy?: boolean }> | undefined;
+  const collector = s.monitoring?.mode === 'headless';
   const degraded = Object.values(health || {}).some((lane) => lane.healthy === false) || s.gpus.length > 0 && s.gpuProcessesAvailable === false;
   return <article className={`card resource-card ${online ? '' : 'unreachable'}`}>
     <div className="card-head">
@@ -87,13 +88,14 @@ function LiveServerCard({ base, min, model, query, onOpen, onHistory }: { base: 
         <button className="server-name" onClick={() => onOpen(s.id)}>{s.name}</button>
         <div className="server-meta"><span className="resource-host">{s.host}</span><span className="resource-model" title={name}>{name || t('workbench.noGpu')}</span></div>
       </div>
-      <span className="badge">{online ? `${s.gpus.length} GPU` : t('overview.offline')}</span>
+      <span className="badge">{collector && s.monitoring?.sourceError ? t('sources.unavailable') : online ? `${s.gpus.length} GPU` : t('overview.offline')}</span>
     </div>
+    {collector && !!s.monitoring?.storageError && <div role="status" className="monitor-error">{t('sources.storageError')}</div>}
     {online && degraded && <div role="status" className="monitor-error">{t('features.partialMetrics')}</div>}
     <div className="resource-kpis"><div><strong className="num">{online && fresh && available.length ? Math.max(...available).toFixed(1) : '—'}<small> GiB</small></strong><span>{t('workbench.largest')}</span></div><div><strong className="num" style={{ color: online && avg != null ? colorOf(avg) : undefined }}>{online && fresh && avg != null ? Math.round(avg) + '%' : '—'}</strong><span>{t('overview.avgUtil')}</span></div><div><strong className="num">{matches.length}</strong><span>{t('workbench.matches')}</span></div></div>
     <Sparkline values={s.history} color={online ? 'var(--text-dim)' : 'var(--text-faint)'} />
     <div className="resource-gpus">{s.gpus.map((g) => <GpuGauge key={g.uuid || g.index} id={s.id + ':' + (g.uuid || g.index)} gpu={g} online={online} fresh={fresh && (demo || isFreshGpu(g, refreshMs, sampleNow))} color={colorOf(g.util)} owners={gpuOwners(s, g)} isMatch={matches.some((m) => m.index === g.index)} freeGiBVal={freeGiB(g)} onClick={() => onOpen(s.id, 'gpu', g.index)} />)}</div>
-    <div className="resource-footer"><span>{demo ? t('workbench.demo') : s.collectedAt ? t('workbench.updated', { time: new Date(s.laneTimestamps?.gpu ?? s.collectedAt).toLocaleTimeString() }) : t('workbench.waiting')}{online && !fresh && !demo && ` · ${t('workbench.stale')}`}{s.monitoring?.effectiveIntervalMs != null && ` · ${s.monitoring.effectiveIntervalMs}ms`}</span><button className="btn mini" onClick={() => onHistory(s)} aria-label={t('history.title', { name: s.name })}><History size={13} />{t('monitor.title')}</button></div>
+    <div className="resource-footer"><span>{collector && t('sources.headless') + ' · '}{demo ? t('workbench.demo') : s.collectedAt ? t('workbench.updated', { time: new Date(s.laneTimestamps?.gpu ?? s.collectedAt).toLocaleTimeString() }) : t('workbench.waiting')}{online && !fresh && !demo && ` · ${t('workbench.stale')}`}{s.monitoring?.effectiveIntervalMs != null && ` · ${s.monitoring.effectiveIntervalMs}ms`}</span><button className="btn mini" onClick={() => onHistory(s)} aria-label={t('history.title', { name: s.name })}><History size={13} />{t('monitor.title')}</button></div>
     <div className="resource-actions"><button className="btn primary" onClick={() => onOpen(s.id, 'gpu')}><Activity size={14} />{t('workbench.inspect')}</button><button className="btn" onClick={() => onOpen(s.id, 'term')}><Terminal size={14} />{t('workbench.terminal')}</button><button className="btn" onClick={() => onOpen(s.id, 'files')}><FolderOpen size={14} />{t('nav.files')}</button></div>
   </article>;
 }

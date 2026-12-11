@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.0 — 2026-12-12
+
+- Select direct SSH or a persistent collector per server and keep resource history, alerts and usage linked to that source.
+- Add a delivery history drawer with retry times and acknowledgement checks for generic webhooks and Feishu.
+- Keep webhook paths and collector tokens out of renderer responses and configuration backups. Use OS encryption or session-only storage.
+- Refresh the screenshots, GIF and WebM from a single light-themed capture.
+
+[Release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md)
+
 ## 0.20.0 — 2026-12-12
 
 - Connect verified GPU processes to their experiment using a process tree and runner identity check.

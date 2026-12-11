@@ -34,7 +34,8 @@ export function isFreshSample(
   lane?: string,
 ): boolean {
   if (demo) return true;
-  const laneWindow = Math.max(8000, refreshMs * 8);
+  const effective = server.monitoring?.mode === 'headless' ? server.monitoring.effectiveIntervalMs || 0 : 0;
+  const laneWindow = Math.max(8000, refreshMs * 8, effective * 3);
   const overallWindow = Math.max(45000, refreshMs * 12);
   const key = lane ?? 'gpu';
   const health = server.monitoring?.laneHealth as Record<string, { healthy?: boolean }> | undefined;

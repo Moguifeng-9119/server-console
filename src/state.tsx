@@ -277,6 +277,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
     const seen = new Set<string>();
     const timer = setInterval(flushSnapshots, Math.min(1000, refreshMs));
+    const offReset = api.onTelemetryReset?.((id) => {
+      seen.delete(id); pendingSnapshots.delete(id);
+      telemetryStore.remove(id); serverCache.current.delete(id);
+      setSnaps((prev) => { const next = { ...prev }; delete next[id]; return next; });
+      setHistories((prev) => { const next = { ...prev }; delete next[id]; return next; });
+      setAlertRecords((prev) => prev.filter((record) => record.serverId !== id));
+      knownAlerts.current = new Set([...knownAlerts.current].filter((key) => key.slice(key.indexOf(':') + 1) !== id));
+    });
     const offSnap = api.onSnapshot((s) => {
       const sample = { ...s, collectedAt: s.collectedAt || Date.now() };
       telemetryStore.ingestSnapshot(sample); pendingSnapshots.set(s.id, sample);
@@ -319,7 +327,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
     });
     return () => {
-      clearInterval(timer); offSnap();
+      clearInterval(timer); offSnap(); offReset?.();
       flushSnapshots();
       offStatus();
     };
@@ -415,6 +423,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!alertsEnabled) return;
     const keys = new Set<string>();
     for (const s of servers) {
+      if (s.monitoring?.mode === 'headless' && (s.monitoring.alertsManaged || s.monitoring.sourceError)) {
+        for (const key of knownAlerts.current) if (key.slice(key.indexOf(':') + 1) === s.id) keys.add(key);
+        continue;
+      }
       if (s.status !== 'online') {
         if (s.collectedAt) keys.add('offline:' + s.id);
         for (const key of knownAlerts.current) if (key.slice(key.indexOf(':') + 1) === s.id && !key.startsWith('offline:')) keys.add(key);
@@ -450,7 +462,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const body = [...new Set(newRecords.map((item) => item.serverName))].join(', ');
       pushToast({ level: 'warn', title, detail: body });
       void api?.notify(title, body);
-      void api?.webhookSend({ title, body });
+      for (const item of newRecords) {
+        void api?.webhookQueue({ id: item.id, serverId: item.serverId, title: i18n.t('workbench.alert_' + item.type), body: item.serverName })
+          .then((result) => { if (result?.ok === false) throw new Error(result.error); })
+          .catch((error) => pushToast({ level: 'warn', title: i18n.t('features.notificationNotDelivered'), detail: String(error) }));
+      }
     }
     knownAlerts.current = keys;
   }, [servers, demo, refreshMs, sampleNow, alertsEnabled, thresholds.crit, tempAlert, pushToast]);

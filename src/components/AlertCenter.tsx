@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Bell, CheckCircle2, CircleAlert, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '../state';
 import { Drawer } from './Drawer';
 
+const DeliveryCenter = lazy(() => import('./DeliveryCenter'));
+
 export function AlertCenter({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
   const { alertRecords, demo, servers } = useStore();
   const { t, i18n } = useTranslation();
-  const [activeOnly, setActiveOnly] = useState(true);
+  const [section, setSection] = useState<'active' | 'all' | 'delivery'>('active');
+  const activeOnly = section === 'active';
   const [query, setQuery] = useState('');
   const text = query.trim().toLocaleLowerCase();
   const matches = alertRecords.filter((item) => !text ||
@@ -22,9 +25,12 @@ export function AlertCenter({ onClose, onOpen }: { onClose: () => void; onOpen: 
   }>
     <div className="alert-content">
       <div className="seg">
-        <button aria-pressed={activeOnly} className={activeOnly ? 'on' : ''} onClick={() => setActiveOnly(true)}>{t('workbench.active')} {active.length}</button>
-        <button aria-pressed={!activeOnly} className={!activeOnly ? 'on' : ''} onClick={() => setActiveOnly(false)}>{t('workbench.allAlerts')} {matches.length}</button>
+        <button aria-pressed={activeOnly} className={activeOnly ? 'on' : ''} onClick={() => setSection('active')}>{t('workbench.active')} {active.length}</button>
+        <button aria-pressed={section === 'all'} className={section === 'all' ? 'on' : ''} onClick={() => setSection('all')}>{t('workbench.allAlerts')} {matches.length}</button>
+        {!demo && <button aria-pressed={section === 'delivery'} className={section === 'delivery' ? 'on' : ''} onClick={() => setSection('delivery')}>{t('deliveries.title')}</button>}
       </div>
+      {section === 'delivery' && !demo ? <Suspense fallback={<p role="status">{t('research.loading')}</p>}>
+        <DeliveryCenter servers={servers} query={text} /></Suspense> : <>
       <p className="dim">{t(demo ? 'workbench.demoAlerts' : 'workbench.alertSession')}</p>
       {!records.length && <div className="empty" role="status"><CheckCircle2 size={28} />{t(query ? 'workbench.noMatch' : 'workbench.noAlerts')}</div>}
       <div className="alert-list">{records.map((item) => <article className="alert-record" key={item.id}>
@@ -34,6 +40,7 @@ export function AlertCenter({ onClose, onOpen }: { onClose: () => void; onOpen: 
         </div>
         {servers.some((server) => server.id === item.serverId) && <button className="btn mini" onClick={() => { onClose(); onOpen(item.serverId); }}>{t('workbench.inspect')}</button>}
       </article>)}</div>
+      </>}
     </div>
   </Drawer>;
 }

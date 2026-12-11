@@ -28,7 +28,8 @@ let historyStore = null;
 let transfers = null;
 let forwardings = null;
 let workbench = null;
-let productivity = null;
+let productivity = null, sources = null;
+let notifications = null, thresholdNotifications = null;
 let devsync = null;
 let syncPlanner = null;
 let historyWriter = null;
@@ -91,14 +92,11 @@ function collectionStatus(status) {
   broadcast('ssh:status', status);
 }
 function recordResources(serverId, sample) {
-  const channels = [], add = (device, label, metric, value) => {
-    const channel = { server: serverId, device, label, metric }; channels.push(channel);
-    aggregator.ingest({ ...channel, at: sample.at, value });
-  };
-  for (const d of sample.disks) for (const metric of ['readBytesPerSecond', 'writeBytesPerSecond', 'busyPercent']) add('disk:' + d.device, d.device, metric, d[metric]);
-  for (const n of sample.networks) for (const metric of ['receiveBytesPerSecond', 'transmitBytesPerSecond']) add('network:' + n.device, n.device, metric, n[metric]);
-  for (const m of sample.filesystems) { add('mount:' + m.mount, m.mount, 'diskUsedPercent', m.percent); add('mount:' + m.mount, m.mount, 'availableBytes', m.available); }
-  for (const m of sample.inodes) add('mount:' + m.mount, m.mount, 'inodeUsedPercent', m.percent);
+  const channels = [];
+  for (const { value, ...record } of require('./monitoring/resource-channels.cjs').resourceChannels(sample)) {
+    const channel = { ...record, server: serverId };
+    channels.push(channel); aggregator.ingest({ ...channel, at: sample.at, value });
+  }
   resources.set(serverId, { channels, gapAt: 0 });
   void workbench?.diagnoseRuns(serverId, sample).catch(historyError);
 }
@@ -109,9 +107,25 @@ function historyError(error) {
     lastHistoryError = Date.now(); broadcast('history:error', { error: String(error) });
   }
 }
-const scheduler = new TieredScheduler({ configs: () => servers, getConnection: (cfg) => pool.get(cfg), interval: () => intervalMs,
+const scheduler = new TieredScheduler({ configs: () => sources?.sources.size ? servers.filter((server) => !sources.uses(server.id)) : servers, getConnection: (cfg) => pool.get(cfg), interval: () => intervalMs,
   onObservation: observe, onSnapshot: publish, onStatus: collectionStatus, onError: (error, _cfg, lane) => logError('monitor-' + lane, error) });
 function tick() { scheduler.tick(); }
+function queryHistory(query) {
+  return sources.history(query, (local) => historyStore.request('query', local));
+}
+function clearTelemetry(id) {
+  scheduler.remove(id);
+  published.delete(id); resources.delete(id); stagingAt.delete(id);
+  enqueueHistory(aggregator.removeServer(id));
+  workbench?.forgetServer(id);
+  broadcast('ssh:reset', id);
+  void historyStore?.request('gap', { server: id, at: Date.now() }).catch(historyError);
+}
+function receiveCollector(snapshot, sample) {
+  publish(snapshot);
+  try { workbench?.consumeSnapshot(snapshot); } catch (error) { logError('collector-observation', error); }
+  if (sample) void workbench?.diagnoseRuns(snapshot.id, sample).catch(historyError);
+}
 function start() { scheduler.start(); }
 
 function persist(next = servers) {
@@ -233,15 +247,10 @@ function registerIpc() {
   });
 
   const assertUnused = (id) => {
-    if (inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings })) throw new Error(lang.t('serverInUse'));
+    if (inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings, sources })) throw new Error(lang.t('serverInUse'));
   };
   const resetConnection = (id) => {
-    closeServerTerminals(id); scheduler.remove(id); pool.remove(id);
-    published.delete(id); resources.delete(id); stagingAt.delete(id);
-    enqueueHistory(aggregator.removeServer(id));
-    workbench?.forgetServer(id);
-    broadcast('ssh:reset', id);
-    void historyStore?.request('gap', { server: id, at: Date.now() }).catch(historyError);
+    closeServerTerminals(id); clearTelemetry(id); pool.remove(id);
   };
   ipcMain.handle('servers:update', (_e, cfg) => {
     try {
@@ -291,10 +300,16 @@ function registerIpc() {
     return true;
   });
 
+  // Slow collectors can publish before the renderer subscribes. A reload
+  // must not have to wait up to a minute for the next observation.
+  ipcMain.handle('ssh:collector-frames', () => [...published.values()]
+    .filter((sample) => sample.monitoring?.mode === 'headless')
+    .map((payload) => createFrame({ serverId: payload.id, epoch, lane: 'health', seq: sequences.get(payload.id), kind: 'keyframe', payload })));
   ipcMain.handle('ssh:snapshot-current', (_e, id) => ({ snapshot: published.get(id) || null, seq: sequences.get(id) || 0, epoch }));
   ipcMain.handle('ssh:visibility', (_e, hidden) => { scheduler.setHidden(!!hidden); return true; });
   ipcMain.handle('ssh:kill', async (_e, { id, pid, signal, expectedStartTicks }) => {
     try {
+      if (sources?.uses(id)) throw new Error('Switch to direct SSH before controlling a monitored process');
       const res = await pool.get(getCfg(id)).kill(pid, signal, expectedStartTicks);
       if (res.ok) setTimeout(tick, 300);
       return res;
@@ -581,48 +596,30 @@ function registerIpc() {
   });
 
   // ============ 告警 Webhook（钉钉/飞书/企微自定义机器人，按 URL 自动识别格式） ============
-  const webhookFile = () => path.join(app.getPath('userData'), 'webhook.json');
-  ipcMain.handle('webhook:get', () => {
-    try {
-      return JSON.parse(fs.readFileSync(webhookFile(), 'utf8'));
-    } catch {
-      return { url: '' };
-    }
-  });
+  const { NotificationService, AlertEndpoint } = require('./notification-service.cjs');
+  const { webhookUrl, sendWebhook } = require('./webhook.cjs');
+  const alertEndpoint = new AlertEndpoint(app.getPath('userData'), store);
+  thresholdNotifications = new NotificationService({ store: historyStore, settings: () => alertEndpoint.settings(), channel: 'alerts', onError: historyError });
+  thresholdNotifications.start();
+  ipcMain.handle('webhook:get', () => alertEndpoint.info());
   ipcMain.handle('webhook:set', (_e, o) => {
-    fs.mkdirSync(path.dirname(webhookFile()), { recursive: true });
-    fs.writeFileSync(webhookFile(), JSON.stringify({ url: String(o?.url || '') }, null, 2), { mode: 0o600 });
-    return true;
+    alertEndpoint.save(String(o?.url || '')); thresholdNotifications.wake(); return true;
   });
   ipcMain.handle('webhook:send', wrap(async (payload) => {
-    let url = '';
-    try {
-      url = JSON.parse(fs.readFileSync(webhookFile(), 'utf8')).url || '';
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      return false;
-    }
-    if (!url) return false;
-    const text = `【${payload?.title || lang.t('alarm')}】${payload?.body || ''}`;
-    let body;
-    if (/qyapi\.weixin/.test(url)) body = { msgtype: 'text', text: { content: text } };
-    else if (/oapi\.dingtalk/.test(url)) body = { msgtype: 'text', text: { content: text } };
-    else if (/open\.feishu/.test(url)) body = { msg_type: 'text', content: { text } };
-    else body = { text };
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 6000);
-    try {
-      const response = await fetch(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
-      if (!response.ok) throw new Error('Webhook HTTP ' + response.status);
-      if (/^(open\.feishu\.cn|qyapi\.weixin\.qq\.com|oapi\.dingtalk\.com)$/.test(new URL(url).hostname)) {
-        const result = await response.json();
-        const code = result && typeof result === 'object' ? (result['code'] ?? result['errcode'] ?? result['StatusCode']) : undefined;
-        if (code !== 0 && code !== '0') throw new Error('Webhook rejected the notification');
-      } else await response.body?.cancel();
-    } finally {
-      clearTimeout(timer);
-    }
-    return true;
+    const settings = alertEndpoint.settings();
+    if (!settings.enabled) return false;
+    const title = String(payload?.title || lang.t('alarm')).slice(0, 240);
+    const body = String(payload?.body || '').slice(0, 2000);
+    const result = await sendWebhook(webhookUrl(settings.url), { text: redact('【' + title + '】' + body) });
+    return !!result?.delivered;
+  }));
+  ipcMain.handle('webhook:queue', wrap(async (payload) => {
+    if (!alertEndpoint.url) return false;
+    const serverId = String(payload?.serverId || '');
+    if (!servers.some((s) => s.id === serverId)) throw new Error('Invalid alert server');
+    const event = { id: payload.id, type: 'desktop-alert', serverId, title: String(payload.title || lang.t('alarm')),
+      body: String(payload.body || ''), at: Date.now() };
+    return (await thresholdNotifications.offer(event)).inserted;
   }));
 
   // ============ 内嵌 SSH 终端 ============
@@ -721,9 +718,13 @@ function registerIpc() {
 
   // Compatibility reads/imports are backed by SQLite; the renderer no longer
   // owns persistence. Range queries only return bounded chart data.
-  ipcMain.handle('history:load', () => historyStore.request('load'));
+  ipcMain.handle('history:load', async () => {
+    const rows = await historyStore.request('load');
+    for (const id of sources.sources.keys()) delete rows[id];
+    return rows;
+  });
   ipcMain.handle('history:save', (_e, map) => historyStore.request('save', map));
-  ipcMain.handle('history:query', (_e, query) => historyStore.request('query', query));
+  ipcMain.handle('history:query', (_e, query) => queryHistory(query));
 
   // ============ 配置导出/导入（AES-256-GCM 口令加密） ============
   ipcMain.handle('config:export', wrap(async ({ passphrase }) => {
@@ -813,17 +814,26 @@ function registerIpc() {
     directory: app.getPath('userData'),
     getConnection: getConn,
     getServers: () => servers,
-    historyQuery: (query) => historyStore.request('query', query),
-    researchRequest: (method, payload) => historyStore.request(method, payload).catch((error) => { if (error.code !== 'RUN_DELETED') historyError(error); throw error; }),
+    historyQuery: queryHistory,
+    researchRequest: async (method, payload) => {
+      const monitor = method === 'runDiagnose' || method === 'runAppend' && payload.events?.length;
+      try {
+        const data = await historyStore.request(method, monitor ? { ...payload, deliveryPlan: notifications?.plan('training-anomaly') } : payload);
+        if (monitor) notifications?.wake();
+        return data;
+      } catch (error) { if (error.code !== 'RUN_DELETED') historyError(error); throw error; }
+    },
     onResource: recordResources,
     notify: (title, body) => {
       if (Notification.isSupported()) new Notification({ title, body }).show();
     },
-    onEvent: (event) => { broadcast('workbench:event', event); void productivity?.dispatchEvent(event).catch((error) => logError('notification', error)); },
+    deliveryPlan: (type) => notifications?.plan(type),
+    onEvent: (event) => {
+      broadcast('workbench:event', { ...event, deliveryPlan: undefined });
+      if (event.id) void notifications?.offer(event).catch(historyError);
+    },
     // 用量统计：跨服务器聚合 history worker 里的 usage_minutes
-    usageQuery: (rangeDays) => historyStore.request('usageReport', {
-      servers: servers.map(({ id, name }) => ({ id, name })), rangeDays,
-    }),
+    usageQuery: (rangeDays) => sources.usage(rangeDays, (query) => historyStore.request('usageReport', query)),
   });
   workbench = workbenchLocal;
   workbench.init();
@@ -878,8 +888,33 @@ function registerIpc() {
       }
     },
   }).init();
+  notifications = new NotificationService({ store: historyStore, settings: () => productivity.data.notification, onError: historyError });
+  notifications.start();
+  void notifications.recover(workbench.data.events).catch(historyError);
   const manifestCaptures = new Set();
   ipcMain.handle('workbench:request', wrap(async (req) => {
+    if (req?.operation === 'sourceGet') return sources.info(req.serverId);
+    if (req?.operation === 'sourceSave') return sources.save(req);
+    if (req?.operation === 'system' && sources.uses(req.serverId)) return sources.resources(req.serverId);
+    if (req?.operation === 'eventList') {
+      const local = await workbench.request(req);
+      const remote = req.serverId ? await sources.events(req.serverId) : sources.deliveries();
+      return [...local, ...remote].sort((a, b) => b.at - a.at).slice(0, 1000);
+    }
+    if (req?.operation === 'notificationList') {
+      const limit = Math.max(1, Math.min(500, Math.floor(Number(req.limit) || 100)));
+      const local = await historyStore.request('notificationList', { serverId: req.serverId || undefined, destination: notifications.destination(),
+        alertsDestination: thresholdNotifications.destination(), limit });
+      return [...local, ...sources.deliveries(req.serverId)].sort((a, b) => b.at - a.at).slice(0, limit);
+    }
+    if (req?.operation === 'notificationRetry') {
+      const service = req.channel === 'alerts' ? thresholdNotifications : notifications;
+      return service.retry(req.id, req.confirm === true);
+    }
+    if (req?.operation === 'notificationSave') {
+      const result = await productivity.request(req);
+      notifications.wake(); return result;
+    }
     if (req?.operation === 'mlflow') return require('./mlflow.cjs').mlflow(await getConn(req.serverId), req);
     if (req?.operation === 'taskSave' && req.workspaceId && !productivity?.data.workspaces.some((workspace) => workspace.id === req.workspaceId && workspace.serverId === req.serverId)) throw new Error('Workspace belongs to a different server or no longer exists');
     if (['runList', 'runGet', 'runMetrics', 'runDelete', 'runManifestCapture', 'runManifestGet'].includes(req?.operation)) {
@@ -1104,13 +1139,18 @@ function init() {
   setJumpResolver(resolveJump);
   setInteractiveHandler(handleInteractive);
   servers = store.load();
+  sources = new (require('./monitoring/sources.cjs').MonitoringSources)({
+    directory: userData, getServers: () => servers, getConnection: getConn, credentials: store,
+    onChange: (id) => { clearTelemetry(id); tick(); },
+    onSample: receiveCollector, onError: (error) => logError('collector', error),
+  }).init();
   registerIpc();
-  start();
+  sources.start(); start();
   const healthTimer = setInterval(() => {
     if (!workbench) return;
     for (const cfg of servers) {
       const last = workbench.snapshots.get(cfg.id);
-      if (last && last.status !== 'online') workbench.consumeSnapshot({ ...last, collectedAt: Date.now() });
+      if (last && !sources.uses(cfg.id) && last.status !== 'online') workbench.consumeSnapshot({ ...last, collectedAt: Date.now() });
     }
   }, 1000);
   healthTimer.unref?.(); backgroundTimers.push(healthTimer);
@@ -1134,4 +1174,4 @@ module.exports = {
     events: ((workbench && workbench.data && workbench.data.events) || []).slice(0, 10).map(publicEvent),
   }),
   init, hasActiveTransfers: () => (transfers ? transfers.hasActive() : false),
-  shutdown: async () => { scheduler.stop(); if (historyTimer) clearInterval(historyTimer); for (const timer of backgroundTimers) clearInterval(timer); devsync?.stopAll(); syncPlanner?.close(); await transfers?.flush(); productivity?.close(); workbench?.close(); enqueueHistory(aggregator.flushAll()); await historyWriter?.close(); await historyStore?.close(); } };
+  shutdown: async () => { sources?.close(); scheduler.stop(); if (historyTimer) clearInterval(historyTimer); for (const timer of backgroundTimers) clearInterval(timer); devsync?.stopAll(); syncPlanner?.close(); await transfers?.flush(); productivity?.close(); workbench?.close(); await Promise.all([notifications?.close(), thresholdNotifications?.close()]); enqueueHistory(aggregator.flushAll()); await historyWriter?.close(); await historyStore?.close(); } };

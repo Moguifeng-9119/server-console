@@ -121,8 +121,8 @@ const SYSTEM_COMMAND = "printf '__SC_OS__\\n'; uname -s; printf '__SC_DF__\\n'; 
 
 /** Local persisted workspaces and explicitly requested remote tools. */
 class WorkbenchManager {
-  constructor({ directory, getConnection, getServers = () => [], notify = (_title, _body) => {}, onEvent = (_event) => {}, historyQuery = null, usageQuery = null, researchRequest = null, onResource = (_serverId, _value) => {}, resourceConcurrency = 4, now = Date.now }) {
-    this.file = path.join(directory, 'workbench.json'); this.getConnection = getConnection; this.getServers = getServers; this.notify = notify; this.onEvent = onEvent; this.historyQuery = historyQuery; this.usageQuery = usageQuery;
+  constructor({ directory, getConnection, getServers = () => [], notify = (_title, _body) => {}, onEvent = (_event) => {}, deliveryPlan = (_type) => undefined, historyQuery = null, usageQuery = null, researchRequest = null, onResource = (_serverId, _value) => {}, resourceConcurrency = 4, now = Date.now }) {
+    this.file = path.join(directory, 'workbench.json'); this.getConnection = getConnection; this.getServers = getServers; this.notify = notify; this.onEvent = onEvent; this.deliveryPlan = deliveryPlan; this.historyQuery = historyQuery; this.usageQuery = usageQuery;
     this.data = { version: 1, tasks: [], watches: [], rules: [], events: [], templates: [], logs: [], env: [] }; this.previous = new Map(); this.snapshots = new Map(); this.progress = new Map(); this.running = new Set(); this.closed = false; this.taskPollAt = new Map();
     this.clockCache = new Map(); // serverId -> { at, date, minutes }（服务器本地时钟，10s 缓存）
     this.logInFlight = new Map(); this.statusInFlight = new Map(); this.stopping = new Set();
@@ -191,7 +191,7 @@ class WorkbenchManager {
       })();
     }
   }
-  event(type, serverId, title, body, extra = {}) { const item = { id: crypto.randomUUID(), type, serverId, title: redact(title), body: redact(body), at: Date.now(), ...extra }; this.data.events.unshift(item); this.data.events = this.data.events.slice(0, 1000); this.persist(); this.onEvent(item); Promise.resolve().then(() => this.notify(item.title, item.body)).catch((error) => this.onEvent({ type: 'notification-error', error: String(error), at: Date.now() })); return item; }
+  event(type, serverId, title, body, extra = {}) { const item = { id: crypto.randomUUID(), type, deliveryPlan: this.deliveryPlan(type), serverId, title: redact(title), body: redact(body), at: Date.now(), ...extra }; this.data.events.unshift(item); this.data.events = this.data.events.slice(0, 1000); this.persist(); this.onEvent(item); Promise.resolve().then(() => this.notify(item.title, item.body)).catch((error) => this.onEvent({ type: 'notification-error', error: String(error), at: Date.now() })); return item; }
   async diagnoseRuns(serverId, sample) {
     if (!this.researchRequest || this.closed) return;
     for (const task of this.data.tasks.filter((item) => item.serverId === serverId && item.status === 'running' && item.remoteId && !item.runDeleted)) {
@@ -208,7 +208,7 @@ class WorkbenchManager {
   consumeSnapshot(snapshot) {
     if (this.closed || !snapshot?.id) return;
     const at = Number(snapshot.collectedAt) || Date.now(); const prior = this.snapshots.get(snapshot.id);
-    if (prior && at < (Number(prior.collectedAt) || 0)) return;
+    if (prior && at < (Number(prior.collectedAt) || 0) && !prior.monitoring?.sourceError) return;
     this.snapshots.set(snapshot.id, snapshot);
     const gpuMaxAge = Math.max(5000, (snapshot.monitoring?.effectiveIntervalMs || 2000) * 4);
     const laneAt = (lane) => snapshot.monitoring?.laneHealth?.[lane]?.healthy === false ? null : snapshot.laneTimestamps?.[lane] ?? (!snapshot.lastLane || snapshot.lastLane === lane ? at : null);
@@ -223,6 +223,7 @@ class WorkbenchManager {
         void this.taskStatus(task.id).catch(() => { /* keep unknown remote status until a successful probe */ }).finally(() => this.running.delete('poll:' + task.id));
       }
     }
+    if (snapshot.monitoring?.alertsManaged || snapshot.monitoring?.sourceError) return;
     for (const watch of this.data.watches.filter((w) => w.enabled && w.serverId === snapshot.id && (!snapshot.lastLane || snapshot.lastLane === 'gpu'))) {
       const key = 'watch:' + watch.id, state = this.progress.get(key) || { since: null, lastAt: 0 };
       const candidates = snapshot.status === 'online' ? (snapshot.gpus || []).filter((g) => available(g, 'memTotal') && available(g, 'memUsed') && g.memTotal > 0 && freshAt(laneAt('gpu')) && freshAt(gpuAt(g)) && (!watch.model || g.name.toLowerCase().includes(watch.model.toLowerCase())) && g.memTotal - g.memUsed >= watch.minFreeGiB * 1024) : [];
@@ -328,7 +329,7 @@ class WorkbenchManager {
     if (this.closed) throw new Error('Workbench is closed');
     if (sid && ['logDelete', 'logSave', 'logPoll'].includes(op) && r.id && this.data.logs.some((log) => log.id === r.id && log.serverId !== sid)) throw new Error('Log belongs to another server');
     if (sid && ['taskStart', 'taskStatus', 'taskStop', 'taskLog', 'taskDelete'].includes(op) && this.task(idOf(r.id)).serverId !== sid) throw new Error('Task belongs to another server');
-    if (op === 'eventList') return clone(this.data.events.filter((e) => !sid || e.serverId === sid).map((e) => ({ ...e, title: redact(e.title), body: redact(e.body) })));
+    if (op === 'eventList') return clone(this.data.events.filter((e) => !sid || e.serverId === sid).map((e) => ({ ...e, deliveryPlan: undefined, title: redact(e.title), body: redact(e.body) })));
     if (op === 'system') return this.observeResources(sid, { maxAgeMs: 2000 });
     if (op === 'process') return this.processDetails(sid, pidOf(r.pid));
     if (op === 'gpuProcesses') return require('./monitoring/gpu-processes.cjs').inspect(this, sid);
@@ -531,7 +532,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
   }
   commitTaskObservation(task) {
     const previousEvents = this.data.events, pending = task.completionPending;
-    const item = pending ? { id: task.completionEventId || crypto.randomUUID(), type: 'task-finished', serverId: task.serverId, title: redact(task.name), body: 'Exit code: ' + task.exitCode, at: task.finishedAt, taskId: task.id } : null;
+    const item = pending ? { id: task.completionEventId || crypto.randomUUID(), type: 'task-finished', deliveryPlan: this.deliveryPlan('task-finished'), serverId: task.serverId, title: redact(task.name), body: 'Exit code: ' + task.exitCode, at: task.finishedAt, taskId: task.id } : null;
     if (item) { task.completionEventId = item.id; task.completionPending = false; this.data.events = [item, ...previousEvents.filter((event) => event.id !== item.id)].slice(0, 1000); }
     delete task.stateError;
     try { this.persist(); }
@@ -759,7 +760,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
         if (loss !== null) log.lossPoints = [...(log.lossPoints || []), loss].slice(-120);
         if (loss !== null || step !== null || epoch !== null) log.progressPoints = [...(log.progressPoints || []), { at: Date.now(), loss, step, epoch }].slice(-120);
       }
-      const item = hits.length ? { id: crypto.randomUUID(), type: 'log-hit', serverId: log.serverId, title: redact(log.name) + ' · pattern matched', body: redact(hits.slice(0, 3).join(' | ')).slice(0, 400), at: Date.now(), logId: log.id } : null;
+      const item = hits.length ? { id: crypto.randomUUID(), type: 'log-hit', deliveryPlan: this.deliveryPlan('log-hit'), serverId: log.serverId, title: redact(log.name) + ' · pattern matched', body: redact(hits.slice(0, 3).join(' | ')).slice(0, 400), at: Date.now(), logId: log.id } : null;
 
       const previousLogs = this.data.logs, previousEvents = this.data.events;
       this.data.logs = previousLogs.map((entry) => entry === original ? log : entry);

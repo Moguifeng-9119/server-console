@@ -18,7 +18,9 @@
 
 </details>
 
-## 0.20.0 の更新
+## 0.21.0 の更新
+
+- 監視元を SSH 直接接続または[常駐コレクター](docs/HEADLESS-MONITOR.md)に切り替えられます。アラートで Webhook と Feishu の[配信履歴](assets/screenshots/deliveries.png)を確認できます。
 
 - ユーザー別の GPU プロセス、メモリと使用率を表示。確認済みの実験を開き、環境を JSON で保存したり、SSH 経由で MLflow を読み取ったりできます。
 
@@ -40,7 +42,7 @@
 
 - 診断と認証情報を含まない設定バックアップで移行を支援。HTTPS Webhook は初期無効。別途起動するヘッドレス収集器はデスクトップ終了後も履歴を保存します。
 
-[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## はじめに
 
@@ -81,7 +83,7 @@ npm run test:workflow
 
 検証記録には実機 SSH、デスクトップパッケージ、模擬ホスト 10 台のテスト結果、使用機材、検証範囲を掲載しています。
 
-[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 言語とガイド
 

@@ -2,6 +2,7 @@
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
+const { NotificationDatabase } = require('./notification-db.cjs');
 const { ResearchDatabase } = require('./research-db.cjs');
 const { backupBeforeResearchMigration } = require('./sqlite-migration.cjs');
 const DAY = 86400000, MINUTE = 60000;
@@ -13,8 +14,10 @@ class HistoryDatabase {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const existing = fs.existsSync(file);
     this.db = new DatabaseSync(file);
-    if (existing && !this.db.prepare("SELECT name FROM sqlite_master WHERE name='research_runs'").get()) {
-      try { backupBeforeResearchMigration(this.db, file); }
+    const hasTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?");
+    const migration = existing && (!hasTable.get('research_runs') ? 'research-v1' : !hasTable.get('notifications') ? 'notifications-v1' : '');
+    if (migration) {
+      try { backupBeforeResearchMigration(this.db, file, migration); }
       catch (error) { this.db.close(); throw new Error('Database upgrade stopped: the pre-upgrade backup could not be validated. Original database retained. ' + error.message); }
     }
     this.db.exec(`PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL;
@@ -38,7 +41,8 @@ class HistoryDatabase {
         day TEXT NOT NULL, server TEXT NOT NULL, user TEXT NOT NULL,
         gpu_minutes REAL NOT NULL DEFAULT 0,
         PRIMARY KEY(day,server,user)) WITHOUT ROWID;`);
-    this.research = new ResearchDatabase(this.db);
+    this.notifications = new NotificationDatabase(this.db);
+    this.research = new ResearchDatabase(this.db, this.notifications);
     this.db.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES('research-schema','1')").run();
     this.channel = this.db.prepare('SELECT * FROM channels WHERE server=? AND device=? AND metric=?');
     this.create = this.db.prepare('INSERT OR IGNORE INTO channels(server,device,metric,label) VALUES(?,?,?,?)');
@@ -183,6 +187,16 @@ class HistoryDatabase {
     for (const c of this.db.prepare("SELECT device,metric,label FROM channels WHERE server=? AND device LIKE 'gpu:%'").all(s.id)) {
       if (!live.has(String(c.device))) add(String(c.device), String(c.metric), String(c.label), null);
     }
+    if (Object.hasOwn(s, 'resources')) {
+      const seen = new Set();
+      for (const channel of require('./monitoring/resource-channels.cjs').resourceChannels(s.resources)) {
+        seen.add(channel.device + '\0' + channel.metric);
+        add(channel.device, channel.metric, channel.label, channel.value);
+      }
+      for (const c of this.db.prepare("SELECT device,metric,label FROM channels WHERE server=? AND (device LIKE 'disk:%' OR device LIKE 'mount:%' OR device LIKE 'network:%')").all(s.id)) {
+        if (!seen.has(c.device + '\0' + c.metric)) add(c.device, c.metric, c.label, null);
+      }
+    }
     this.append(records);
     this.ingestUsage(s, at);
   }
@@ -258,6 +272,7 @@ class HistoryDatabase {
       this.db.prepare('DELETE FROM usage_minutes WHERE day <= ?').run(new Date(now - RETENTION).toISOString().slice(0, 10));
       this.db.prepare('DELETE FROM channels WHERE last_at < ? AND id NOT IN (SELECT channel FROM minutes) AND id NOT IN (SELECT channel FROM raw)').run(now - RETENTION);
       this.research.cleanup(now);
+      this.notifications.cleanup(now);
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     this.db.exec('PRAGMA incremental_vacuum; PRAGMA wal_checkpoint(TRUNCATE);');

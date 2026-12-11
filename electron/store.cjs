@@ -110,6 +110,8 @@ module.exports = {
   load,
   save,
   publicView,
+  encrypt,
+  decrypt,
   encryptionAvailable: () => info().encryptionAvailable,
   info,
 };

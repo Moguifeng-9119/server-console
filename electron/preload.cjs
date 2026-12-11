@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('api', {
   // 告警 Webhook
   webhookGet: () => ipcRenderer.invoke('webhook:get'),
   webhookSet: (o) => ipcRenderer.invoke('webhook:set', o),
+  webhookQueue: (payload) => ipcRenderer.invoke('webhook:queue', payload),
   webhookSend: (payload) => ipcRenderer.invoke('webhook:send', payload),
 
   // 系统托盘 / 关窗行为
@@ -124,14 +125,24 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('history:error', h);
     return () => ipcRenderer.removeListener('history:error', h);
   },
+  onTelemetryReset: (cb) => {
+    const h = (_event, id) => cb(id);
+    ipcRenderer.on('ssh:reset', h);
+    return () => ipcRenderer.removeListener('ssh:reset', h);
+  },
   onSnapshot: (cb) => {
     const h = (_e, data) => cb(data);
     const receiver = new FrameReceiver({ fetchCurrent: (id) => ipcRenderer.invoke('ssh:snapshot-current', id), emit: cb });
-    const onFrame = (_event, frame) => receiver.receive(frame);
-    const reset = (_event, id) => receiver.forget(id);
+    let live = true;
+    const changed = new Set();
+    const onFrame = (_event, frame) => { changed.add(frame.serverId); receiver.receive(frame); };
+    const reset = (_event, id) => { changed.add(id); receiver.forget(id); };
     ipcRenderer.on('ssh:reset', reset);
     ipcRenderer.on('ssh:frame', onFrame); ipcRenderer.on('ssh:snapshot', h);
-    return () => { ipcRenderer.removeListener('ssh:reset', reset); ipcRenderer.removeListener('ssh:snapshot', h); ipcRenderer.removeListener('ssh:frame', onFrame); };
+    void ipcRenderer.invoke('ssh:collector-frames').then((frames) => {
+      if (live) for (const frame of frames) if (!changed.has(frame.serverId)) receiver.receive(frame);
+    }).catch((error) => console.warn('Initial monitoring samples unavailable', error));
+    return () => { live = false; ipcRenderer.removeListener('ssh:reset', reset); ipcRenderer.removeListener('ssh:snapshot', h); ipcRenderer.removeListener('ssh:frame', onFrame); };
   },
   onStatus: (cb) => {
     const h = (_e, data) => cb(data);

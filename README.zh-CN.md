@@ -18,7 +18,9 @@
 
 </details>
 
-## 0.20.0 更新
+## 0.21.0 更新
+
+- 在工作台的“监控来源”里选择 SSH 直连或[常驻采集器](docs/HEADLESS-MONITOR.md)。在[告警中心](assets/screenshots/deliveries.png)查看 Webhook 和飞书通知的送达、重试与待确认状态。
 
 - 在 GPU 进程中查看用户、显存和进程利用率，点击已核实的实验名进入对应记录。实验页可保存环境快照、导出 JSON，也能通过 SSH 只读查看 MLflow。
 
@@ -40,7 +42,7 @@
 
 - 诊断与不含凭据的配置备份用于恢复和迁移。HTTPS Webhook 默认关闭，需主动配置；独立启动的无界面采集器可在桌面关闭后继续保存历史。
 
-[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## 开始使用
 
@@ -81,7 +83,7 @@ npm run test:workflow
 
 验证记录列出了真机 SSH、桌面安装包和十台模拟主机的测试结果、设备配置与未验证项目。
 
-[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## 语言与指南
 

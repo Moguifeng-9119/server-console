@@ -283,9 +283,11 @@ export const ServerPanel = memo(function ServerPanel({
   const live = useLiveServer(base)!;
   const { kill, restartService, demo, refreshMs } = useStoreControls();
   const { t } = useTranslation();
-  const { server: s, system, processes: actionable, gpu: gpuFresh } = useMemo(
+  const { server: s, system, processes: processFresh, gpu: gpuFresh } = useMemo(
     () => displaySample(live, demo, refreshMs, sampleNow), [live, demo, refreshMs, sampleNow]);
-  const delayed = [!gpuFresh && 'GPU', !system && t('kpi.mem'), !actionable && t('kpi.processes')].filter(Boolean);
+  const collector = s.monitoring?.mode === 'headless';
+  const actionable = processFresh && !collector;
+  const delayed = [!gpuFresh && 'GPU', !system && t('kpi.mem'), !processFresh && t('kpi.processes')].filter(Boolean);
   const hasSample = demo || !!s.collectedAt;
   useEffect(() => {
     if (tab === 'gpu' && hasSample && focusGpuIndex != null) document.querySelector(`[data-gpu-index="${focusGpuIndex}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -356,6 +358,7 @@ export const ServerPanel = memo(function ServerPanel({
         <span className="mono faint">
           {s.host}
         </span>
+        {collector && <span className="badge">{t(s.monitoring?.sourceError ? 'sources.unavailable' : 'sources.headless')}</span>}
         <span style={{ flex: 1 }} />
         {snippets.length > 0 && (
           <select
@@ -385,13 +388,13 @@ export const ServerPanel = memo(function ServerPanel({
       )}
         <>
           {s.status === 'online' && delayed.length > 0 && (tab === 'gpu' || tab === 'proc') && <div className="inline-status" role="status">{s.collectedAt ? t('workbench.stale') + ' · ' + delayed.join(' / ') : t('workbench.waiting')}</div>}
-          {hasSample && (tab === 'gpu' || tab === 'proc') && <KpiStrip s={s} system={system} processes={actionable} />}
+          {hasSample && (tab === 'gpu' || tab === 'proc') && <KpiStrip s={s} system={system} processes={processFresh} />}
           <div className="tabs">
             <button className={tab === 'gpu' ? 'on' : ''} onClick={() => onTab('gpu')}>
               {t('server.gpuTab', { n: s.gpus.length })}
             </button>
             <button className={tab === 'proc' ? 'on' : ''} onClick={() => onTab('proc')}>
-              {t('server.procTab', { n: actionable ? s.processes.length : '—' })}
+              {t('server.procTab', { n: processFresh ? s.processes.length : '—' })}
             </button>
             <button className={tab === 'files' ? 'on' : ''} onClick={() => onTab('files')}>
               {t('server.filesTab')}
@@ -407,7 +410,8 @@ export const ServerPanel = memo(function ServerPanel({
             </span>}
           </div>
           {tab === 'gpu' && hasSample && <GpuList s={s} actionable={actionable} focusGpuIndex={focusGpuIndex} onMenu={(pid, x, y) => setMenu({ pid, x, y })} />}
-          {tab === 'proc' && hasSample && actionable && <ProcessTable s={s} actionable={actionable} onMenu={(pid, x, y) => setMenu({ pid, x, y })} />}
+          {tab === 'proc' && collector && <p className="dim">{t('sources.readonly')}</p>}
+          {tab === 'proc' && hasSample && processFresh && <ProcessTable s={s} actionable={actionable} onMenu={(pid, x, y) => setMenu({ pid, x, y })} />}
           {tab === 'history' && <HistoryPanel s={s} />}
         </>
 

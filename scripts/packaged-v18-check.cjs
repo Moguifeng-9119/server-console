@@ -6,6 +6,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { _electron } = require('playwright-core');
+const { createHeadlessMonitor } = require('./headless-monitor.cjs');
 const { createFakeSshd } = require('./fake-sshd.cjs');
 const root = path.resolve(__dirname, '..');
 const executablePath = path.resolve(process.env.SC_ELECTRON_PATH || path.join(root, 'release/win-unpacked/ServerConsole.exe'));
@@ -26,7 +27,7 @@ async function main() {
   fs.mkdirSync(userData); fs.mkdirSync(sshRoot);
   fs.writeFileSync(path.join(userData, 'appsettings.json'), JSON.stringify({ closeAction: 'exit', language: 'en', updateAutoInstall: false, statusPage: { enabled: false, token: 'isolated-fixture-token', port: 0 }, acceptanceMarker: 'isolated' }));
   const checks = [], rendererErrors = [], sockets = new Set();
-  let application, sshd, echo, page, serverId;
+  let application, sshd, echo, page, serverId, collector;
   const report = { at: new Date().toISOString(), executablePath, sourceVersion: JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version, packagedVersion: '', checks, rendererErrors, cleanup: false,
     scope: 'Native packaged Electron, sandboxed preload, real IPC, authenticated loopback SSH/SFTP, SQLite and localhost forwarding. GPU values are simulated; 200ms checks configuration acceptance, not a native GPU stream rate.' };
   const check = async (name, operation) => {
@@ -36,13 +37,21 @@ async function main() {
   try {
     echo = net.createServer((socket) => { sockets.add(socket); socket.on('error', () => {}); socket.pipe(socket); socket.once('close', () => sockets.delete(socket)); });
     const remotePort = await listen(echo);
-    sshd = await createFakeSshd({ port: 0, root: sshRoot, credentials: { username: 'fixture', password: 'fixture' }, tcpPorts: [remotePort] });
+    const token = crypto.randomBytes(32).toString('hex');
+    collector = await createHeadlessMonitor({
+      config: { port: 0, servers: [{ alias: 'lab', id: 'lab' }], rules: [{ id: 'warm', serverId: 'lab', metric: 'temperature', threshold: 70, recovery: 65, durationSeconds: 0 }] },
+      token, directory: path.join(temporary, 'collector'),
+      collect: async () => ({ gpus: [{ index: 0, uuid: 'gpu-fixture', name: 'Collector GPU', util: 51, memUsed: 512, memTotal: 8192, temp: 79 }],
+        system: '1.0 0 0\n4\nMem: 2147483648 1073741824\n__CPU__\ncpu 1 0 1 8' }),
+    });
+    const collectorPort = collector.server.address().port;
+    sshd = await createFakeSshd({ port: 0, root: sshRoot, credentials: { username: 'fixture', password: 'fixture' }, tcpPorts: [remotePort, collectorPort] });
     fs.writeFileSync(path.join(sshRoot, 'editable.txt'), 'initial text\n');
     application = await _electron.launch({ executablePath, env: { ...process.env, SC_USER_DATA: userData }, timeout: 30000 });
     report.packagedVersion = await application.evaluate(({ app }) => app.getVersion());
     await check('current package version and source identity', async () => {
       assert.equal(report.packagedVersion, report.sourceVersion);
-      const names = ['electron/ipc.cjs', 'electron/preload.cjs', 'electron/main.cjs', 'electron/workbench.cjs', 'electron/productivity.cjs', 'electron/text-editor.cjs', 'electron/history-db.cjs', 'electron/history-worker.cjs', 'electron/devsync.cjs', 'electron/ssh.cjs', 'electron/log-parser-worker.cjs', 'electron/configuration-transaction.cjs', 'electron/monitoring/scheduler.cjs', 'electron/research-db.cjs', 'electron/reproducibility.cjs', 'electron/mlflow.cjs', 'electron/ssh-http.cjs', 'electron/monitoring/gpu-processes.cjs', 'electron/sqlite-migration.cjs', 'electron/generated/schema.js', 'electron/generated/training-parser.js'];
+      const names = ['electron/ipc.cjs', 'electron/preload.cjs', 'electron/main.cjs', 'electron/workbench.cjs', 'electron/productivity.cjs', 'electron/text-editor.cjs', 'electron/history-db.cjs', 'electron/history-worker.cjs', 'electron/devsync.cjs', 'electron/ssh.cjs', 'electron/log-parser-worker.cjs', 'electron/configuration-transaction.cjs', 'electron/monitoring/scheduler.cjs', 'electron/research-db.cjs', 'electron/reproducibility.cjs', 'electron/mlflow.cjs', 'electron/ssh-http.cjs', 'electron/monitoring/gpu-processes.cjs', 'electron/sqlite-migration.cjs', 'electron/monitoring/sources.cjs', 'electron/monitoring/collector-protocol.cjs', 'electron/notification-db.cjs', 'electron/notification-service.cjs', 'electron/webhook.cjs', 'electron/generated/schema.js', 'electron/generated/training-parser.js'];
       const expected = names.map((file) => ({ file, hash: crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex') }));
       const mismatches = await application.evaluate(({ app }, files) => {
         const fs = process.getBuiltinModule('node:fs'), path = process.getBuiltinModule('node:path'), crypto = process.getBuiltinModule('node:crypto');
@@ -80,6 +89,35 @@ async function main() {
     await check('research SQLite worker and sandboxed IPC are available in the installed package', async () => {
       const runs = await page.evaluate(() => window.api.workbenchRequest({ operation: 'runList', limit: 100 })); assert(runs.ok, runs.error); assert(Array.isArray(runs.data));
       return { persistentRunApi: true, generatedAdaptersPackaged: true };
+    });
+    await check('collector source, sandboxed history, event deduplication and return to direct mode', async () => {
+      const result = await page.evaluate((args) => window.api.workbenchRequest(args), { operation: 'sourceSave', serverId, gatewayId: serverId, port: collectorPort, remoteId: 'lab', token, mode: 'headless' });
+      assert(result.ok, result.error);
+      assert(!JSON.stringify(result.data).includes(token)); assert(result.data.alertsManaged);
+      assert(!fs.readFileSync(path.join(userData, 'monitoring-sources.json'), 'utf8').includes(token));
+      await page.waitForFunction(() => window.__scAcceptanceSnapshots.at(-1)?.monitoring?.mode === 'headless');
+      const history = await page.evaluate((id) => window.api.historyQuery({ serverId: id, device: 'all', metric: 'util', rangeMs: 3600000 }), serverId);
+      assert(history.points.some((point) => point.value === 51));
+      const deliveries = await page.evaluate((id) => window.api.workbenchRequest({ operation: 'notificationList', serverId: id }), serverId);
+      assert(deliveries.ok, deliveries.error); assert.equal(deliveries.data.filter((d) => d.channel === 'remote').length, 1);
+      const current = await page.evaluate(() => new Promise((resolve) => {
+        const off = window.api.onSnapshot((value) => { off(); resolve(value); });
+      }));
+      assert.equal(current.gpus[0].name, 'Collector GPU');
+      const revert = await page.evaluate((id) => window.api.workbenchRequest({ operation: 'sourceSave', mode: 'ssh', serverId: id }), serverId);
+      assert(revert.ok, revert.error);
+      await page.waitForFunction(() => window.__scAcceptanceSnapshots.at(-1)?.gpus?.length === 3);
+      return { privateToken: true, confirmedRemoteHistory: true, sourceRestored: true };
+    });
+    await check('desktop notification configuration hides secrets and stays disabled', async () => {
+      const url = 'https://example.invalid/' + token;
+      const saved = await page.evaluate((url) => window.api.workbenchRequest({ operation: 'notificationSave', settings: { adapter: 'feishu', enabled: false, url } }), url);
+      assert(saved.ok && !JSON.stringify(saved).includes(token));
+      const test = await page.evaluate(() => window.api.workbenchRequest({ operation: 'notificationTest' }));
+      assert(test.ok && test.data.reason === 'disabled' && !test.data.delivered);
+      assert(!fs.readFileSync(path.join(userData, 'productivity.json'), 'utf8').includes(token));
+      assert((await page.evaluate(() => window.api.workbenchRequest({ operation: 'notificationSave', settings: { clear: true, enabled: false } }))).ok);
+      return { redacted: true, sent: false };
     });
     await check('text read fingerprint and atomic edit through real SFTP', async () => {
       const loaded = await page.evaluate((id) => window.api.sftpReadText(id, '/editable.txt', false), serverId);
@@ -192,6 +230,7 @@ async function main() {
   finally {
     try { if (application) await within(application.close(), 15000); }
     catch (error) { application?.process()?.kill(); checks.push({ name: 'native app clean shutdown', passed: false, error: error.message }); }
+    if (collector) await collector.close();
     for (const socket of sockets) socket.destroy();
     if (sshd) await within(new Promise((resolve) => sshd.close(resolve)), 5000).catch((error) => checks.push({ name: 'SSH fixture shutdown', passed: false, error: error.message }));
     if (echo) await within(new Promise((resolve) => echo.close(resolve)), 5000).catch((error) => checks.push({ name: 'TCP fixture shutdown', passed: false, error: error.message }));

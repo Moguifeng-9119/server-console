@@ -17,8 +17,8 @@ function validateBackup(source, file) {
     }
   } finally { backup?.close(); }
 }
-function backupBeforeResearchMigration(source, file) {
-  const backup = file + '.pre-research-v1.sqlite';
+function backupBeforeResearchMigration(source, file, schema = 'research-v1') {
+  const backup = file + '.pre-' + schema + '.sqlite';
   if (fs.existsSync(backup)) { validateBackup(source, backup); return backup; }
   const temporary = backup + '.tmp-' + crypto.randomBytes(12).toString('hex');
   const owned = fs.openSync(temporary, 'wx', 0o600); fs.closeSync(owned);

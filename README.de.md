@@ -18,7 +18,9 @@
 
 </details>
 
-## Neu in 0.20.0
+## Neu in 0.21.0
+
+- Unter „Datenquelle“ zwischen direktem SSH und [Kollektor](docs/HEADLESS-MONITOR.md) wechseln. Die [Zustellungen](assets/screenshots/deliveries.png) zeigen den Status von Webhooks und Feishu.
 
 - GPU-Prozesse nach Benutzer, Speicher und Auslastung prüfen. Verknüpfte Läufe öffnen, die Umgebung als JSON sichern und MLflow über SSH lesen.
 
@@ -40,7 +42,7 @@
 
 - Diagnose und Konfigurationssicherung ohne Zugangsdaten helfen beim Umzug. HTTPS-Webhooks sind optional und zunächst aus. Ein separat gestarteter Headless-Sammler speichert Verlauf bei geschlossenem Desktop.
 
-[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Erste Schritte
 
@@ -81,7 +83,7 @@ npm run test:workflow
 
 Das Prüfprotokoll dokumentiert reale SSH-Tests, Desktop-Pakete und eine Simulation mit zehn Hosts einschließlich Testumgebung und Umfang.
 
-[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Sprachen und Anleitungen
 

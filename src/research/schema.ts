@@ -18,3 +18,11 @@ export type RunStatus = z.infer<typeof runStatusSchema>;
 export type MetricPoint = z.infer<typeof metricPointSchema>;
 export type Run = RunInput & { id: string; status: RunStatus; createdAt: number; updatedAt: number; finishedAt: number | null; exitCode: number | null; lastError?: string | null; summary?: Array<{ name: string; value: number | null; at: number; step: number | null }>; events?: Array<{ id: string; kind: string; evidence: string; at: number }>; manifests?: Array<{ id: string; at: number }> };
 export type MetricSeries = { points: Array<{ at: number; step?: number | null; value: number | null; min?: number | null; max?: number | null; missing?: number }>; total: number; downsampled: boolean };
+
+export const collectorSchema = z.object({
+  gatewayId: itemIdSchema,
+  remoteId: itemIdSchema,
+  port: z.number().int().min(1).max(65535),
+  token: z.string().regex(/^[!-~]{32,512}$/),
+});
+export type CollectorConfig = z.infer<typeof collectorSchema>;

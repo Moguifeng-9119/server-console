@@ -21,22 +21,27 @@ class HistoryStore {
       this.pending.clear(); onError(error);
     };
     this.worker.on('error', failed);
-    this.worker.on('exit', (code) => { if (!this.closed) failed(new Error(`History worker exited (${code})`)); });
+    this.worker.on('exit', (code) => {
+      if (!this.failure && (!this.closed || this.pending.size)) failed(new Error(`History worker exited (${code})`));
+    });
   }
   request(method, payload = undefined) {
     if (this.failure) return Promise.reject(this.failure);
     if (this.closed) return Promise.reject(new Error('History storage is closed'));
-    if (this.pending.size >= 256) return Promise.reject(new Error('History storage backlog exceeded'));
+    if (this.pending.size >= 256 && method !== 'close') return Promise.reject(new Error('History storage backlog exceeded'));
     return new Promise((resolve, reject) => {
       const id = ++this.sequence;
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ id, method, payload });
+      try { this.worker.postMessage({ id, method, payload }); }
+      catch (error) { this.pending.delete(id); reject(error); }
     });
   }
   async close() {
-    if (this.closed) return;
-    await this.request('close'); this.closed = true;
-    await this.worker.terminate();
+    if (!this.closing) {
+      const request = this.request('close'); this.closed = true;
+      this.closing = request.finally(() => this.worker.terminate());
+    }
+    await this.closing;
   }
 }
 module.exports = { HistoryStore };

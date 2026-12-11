@@ -36,6 +36,24 @@ until the user saves/enables it. Test delivery explicitly. Tokens remain local a
 are excluded from configuration exports. Delivery errors and cooldowns do not
 change the underlying monitoring condition.
 
+**Diagnostics & backup → Notifications** handles task, resource and training
+events. The separate threshold webhook in **Settings → Monitoring** retains
+its own destination. Enter an HTTPS endpoint and save before testing.
+The [Feishu text adapter](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)
+checks the response code as well as HTTP status. Configure a compatible
+custom bot. Signing secrets and custom headers are not supported.
+
+Open **Alerts → Deliveries** to see failures, uncertain outcomes and retries.
+A successful delivery means the endpoint acknowledged the request. A generic
+webhook uses HTTP 2xx. It cannot verify that a person read the message.
+Transient failures can retry four times after 15, 45, 135 and 405 seconds.
+A connection lost after a possible send leaves delivery unconfirmed.
+Review the destination before explicitly retrying. Receiver support for the
+Idempotency-Key header helps prevent duplicates. Disabled notifications and
+messages for previous destinations are never replayed to a new URL.
+The app keeps local delivery history for 30 days and up to 20 attempts per
+message. Use the OS credential store to retain URLs between sessions.
+
 Jupyter, TensorBoard and web-service templates use explicit launches and localhost
 SSH forwards. A forwarded port does not start the server process automatically.
 Bind remote services to loopback and keep their own authentication enabled.

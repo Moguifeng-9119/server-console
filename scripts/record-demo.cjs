@@ -37,6 +37,7 @@ async function shoot(page, name, delay = 0, stable = true) {
 async function createPage(browser, url, language) {
   const page = await browser.newPage({ viewport, colorScheme: 'light', locale: language === 'en' ? 'en-US' : language, timezoneId: 'Asia/Shanghai' });
   page.setDefaultTimeout(6000);
+  page.setDefaultNavigationTimeout(30000);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(installFixture, language);
   await page.addInitScript(installProductFixture, language);
@@ -112,6 +113,24 @@ async function capture(browser, url) {
     await page.locator('.sidebar-foot button').last().click();
     await shoot(page, 'settings-en', 1600);
     await page.keyboard.press('Escape');
+    await page.locator('.alert-entry').click();
+    await page.getByRole('button', { name: 'Deliveries', exact: true }).click();
+    await page.waitForSelector('.delivery-item');
+    await page.locator('.delivery-item details summary').first().click();
+    await shoot(page, 'deliveries', 1800);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      window.__fixture.callbacks.onSnapshot({ ...window.__productSamples[0], collectedAt: Date.now(),
+        monitoring: { mode: 'headless', effectiveIntervalMs: 10000, alertsManaged: true } });
+      window.dispatchEvent(new CustomEvent('sc:workbench', { detail: { serverId: 'fake1' } }));
+    });
+    await page.locator('.workcenter-context').getByRole('button', { name: /Collector/ }).waitFor();
+    await page.locator('.workcenter-context button').click();
+    await page.waitForSelector('.source-fields');
+    await shoot(page, 'collector');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__fixture.callbacks.onSnapshot({ ...window.__productSamples[0], collectedAt: Date.now() }));
+    await home();
     await page.setViewportSize({ width: 940, height: 890 });
     await shoot(page, 'workbench-narrow');
     assert.deepEqual(errors, []);
@@ -128,6 +147,15 @@ async function main() {
   const pixels = await Promise.all(frames.map((png) => sharp(png).removeAlpha().raw().toBuffer()));
   await sharp(Buffer.concat(pixels), { raw: { width, height: height * pixels.length, pageHeight: height, channels: 3 } })
     .gif({ loop: 0, delay: delays, effort: 7, colours: 96, dither: 0 }).toFile(gif);
+  // A release capture refreshes both previews from the same renderer frames.
+  if (publish || process.env.SC_FFMPEG) {
+    const { execFileSync } = require('node:child_process');
+    const movie = path.join(artifacts, 'demo/workflow.webm');
+    execFileSync(process.env.SC_FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-ignore_loop', '1', '-i', gif, '-r', '25',
+      '-pix_fmt', 'yuv420p', '-c:v', 'libvpx-vp9', '-row-mt', '1', '-threads', '4', '-cpu-used', '5', '-crf', '22',
+      '-b:v', '0', '-an', movie], { windowsHide: true });
+    execFileSync(process.env.SC_FFMPEG || 'ffmpeg', ['-v', 'error', '-xerror', '-i', movie, '-f', 'null', '-'], { windowsHide: true });
+  }
   const info = await sharp(gif, { animated: true }).metadata();
   assert.equal(info.pages, frames.length);
   assert.equal(info.pageHeight, height);

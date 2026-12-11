@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const https = require('node:https');
+const credentials = require('./store.cjs');
 const { ConfigurationTransaction } = require('./configuration-transaction.cjs');
 
 const quote = (value) => "'" + String(value).replace(/'/g, "'\\''") + "'";
@@ -14,24 +14,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const { redact } = require('./redaction.cjs');
 
 const publicServer = (server) => Object.fromEntries(['id', 'name', 'host', 'port', 'username', 'authType', 'keyPath', 'sshAlias', 'group', 'tags', 'color', 'notes'].flatMap((key) => server[key] === undefined ? [] : [[key, redact(server[key], key)]]));
-function webhookUrl(value) {
-  let url; try { url = new URL(String(value)); } catch { throw new Error('Invalid webhook URL'); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error('Webhook must use HTTPS without URL credentials');
-  return url;
-}
-function sendWebhook(url, payload) {
-  return new Promise((resolve, reject) => {
-    const body = Buffer.from(JSON.stringify(payload));
-    const request = https.request(url, { method: 'POST', timeout: 8000, headers: { 'content-type': 'application/json', 'content-length': body.length } }, (response) => {
-      response.resume();
-      if (response.statusCode >= 200 && response.statusCode < 300) resolve({ delivered: true });
-      else reject(new Error('Webhook rejected the notification (' + response.statusCode + ')'));
-    });
-    request.on('timeout', () => request.destroy(new Error('Webhook timed out')));
-    request.on('error', () => reject(new Error('Webhook delivery failed')));
-    request.end(body);
-  });
-}
+const { webhookUrl, sendWebhook } = require('./webhook.cjs');
 
 class ProductivityManager {
   constructor({ directory, getServers = () => [], getConnection, exportState = () => ({}), importState = /** @type {(state:any)=>Promise<void | (()=>void | Promise<void>)>} */ (async (_state) => {}), now = Date.now, deliver = sendWebhook, onImport = (_result) => {} }) {
@@ -40,7 +23,7 @@ class ProductivityManager {
     this.onImport = onImport;
     this.importTransaction = new ConfigurationTransaction(directory);
     /** @type {{ version: number, workspaces: any[], importResults: any[], notification: any }} */
-    this.data = { version: 1, workspaces: [], importResults: [], notification: { enabled: false, url: '', types: ['rule-triggered', 'rule-recovered', 'gpu-available', 'task-finished', 'log-hit'], cooldownMs: 60000 } };
+    this.data = { version: 1, workspaces: [], importResults: [], notification: { enabled: false, url: '', types: ['rule-triggered', 'rule-recovered', 'gpu-available', 'task-finished', 'task-stopped', 'log-hit', 'training-anomaly'], cooldownMs: 60000, adapter: 'auto' } };
     this.lastDelivered = new Map(); this.dispatching = new Set(); this.closed = false; this.importing = false;
   }
   init() {
@@ -48,11 +31,25 @@ class ProductivityManager {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       if (Array.isArray(saved.workspaces)) this.data.workspaces = saved.workspaces.slice(0, 1000);
       if (Array.isArray(saved.importResults)) this.data.importResults = saved.importResults.slice(0, 20);
-      if (saved.notification && typeof saved.notification === 'object') this.data.notification = { ...this.data.notification, ...saved.notification };
+      if (saved.notification && typeof saved.notification === 'object') {
+        const { url, ...prefs } = saved.notification;
+        const sealed = typeof url === 'string' ? url : '';
+        this.data.notification = { ...this.data.notification, ...prefs, url: credentials.decrypt(sealed) };
+        if (sealed && !this.data.notification.url) this.lockedEndpoint = sealed;
+        if (sealed && !sealed.startsWith('enc:')) this.persist();
+      }
     }
     return this;
   }
-  persist(value = this.data) { fs.mkdirSync(path.dirname(this.file), { recursive: true }); const temporary = this.file + '.tmp'; fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 }); fs.renameSync(temporary, this.file); }
+  persist(value = this.data) {
+    const notification = { ...value.notification, url: value.notification.url ?
+      credentials.encrypt(value.notification.url) : this.lockedEndpoint || '' };
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const temporary = this.file + '.tmp';
+    fs.writeFileSync(temporary, JSON.stringify({ ...value, notification }), { mode: 0o600 });
+    fs.renameSync(temporary, this.file);
+    if (value.notification.url) this.lockedEndpoint = '';
+  }
   commit(value) { if (this.importing) throw new Error('Configuration import is in progress'); this.persist(value); this.data = value; }
   close() { this.closed = true; }
   server(id) { if (!this.getServers().some((server) => server.id === id)) throw new Error('Unknown server'); return this.getConnection(id); }
@@ -101,14 +98,23 @@ class ProductivityManager {
     const logfile = remotePath(detail.fields.StdOut || '');
     return { id: detail.id, path: logfile, text: await this.exec(serverId, 'tail -c 131072 -- ' + quote(logfile)) };
   }
-  notificationGet() { const { url, ...value } = this.data.notification; return { ...value, configured: Boolean(url), endpoint: url ? new URL(url).origin : '' }; }
+  notificationGet() {
+    const { url, enabled, types, cooldownMs, adapter } = this.data.notification;
+    return { enabled: !!url && !!enabled, types, cooldownMs, adapter, configured: !!url,
+      endpoint: url ? new URL(url).origin : '', sessionOnly: !credentials.encryptionAvailable(), locked: !!this.lockedEndpoint };
+  }
   notificationSave(value) {
-    const old = this.data.notification, url = value.url === undefined || value.url === '' ? old.url : webhookUrl(value.url).toString();
+    const old = this.data.notification, url = value.clear === true ? '' : value.url === undefined || value.url === '' ? old.url : webhookUrl(value.url).toString();
     if (value.enabled && !url) throw new Error('A webhook URL is required');
     const types = Array.isArray(value.types) ? [...new Set(value.types.map((type) => cleanText(type, 80)))].slice(0, 20) : old.types;
-    const notification = { enabled: value.enabled === true, url, types, cooldownMs: Math.min(3600000, Math.max(10000, Number(value.cooldownMs) || 60000)) };
-    this.commit({ ...this.data, notification });
-    if (url !== old.url) this.lastDelivered.clear();
+    const adapter = value.adapter ?? old.adapter;
+    if (!['auto', 'webhook', 'feishu'].includes(adapter)) throw new Error('Unknown webhook adapter');
+    const notification = { enabled: value.enabled === true, url, adapter, types, cooldownMs: Math.min(3600000, Math.max(10000, Number(value.cooldownMs) || old.cooldownMs || 60000)) };
+    const locked = this.lockedEndpoint;
+    if (value.clear === true) this.lockedEndpoint = '';
+    try { this.commit({ ...this.data, notification }); }
+    catch (error) { this.lockedEndpoint = locked; throw error; }
+    if (url !== old.url || adapter !== old.adapter) this.lastDelivered.clear();
     return this.notificationGet();
   }
   async dispatchEvent(event, test = false) {
@@ -123,7 +129,7 @@ class ProductivityManager {
       const result = await this.deliver(webhookUrl(settings.url), {
         application: 'ServerConsole',
         event: redact({ type: cleanText(event.type, 80), serverId: cleanText(event.serverId, 100), title: cleanText(event.title, 240), body: cleanText(event.body, 4000), at: Number(event.at) || this.now() }),
-      });
+      }, settings.adapter);
       if (result?.delivered && this.data.notification === settings) {
         this.lastDelivered.set(key, this.now());
         if (this.lastDelivered.size > 2000) this.lastDelivered.delete(this.lastDelivered.keys().next().value);

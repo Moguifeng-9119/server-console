@@ -143,6 +143,24 @@ describe('persistent monitoring history', () => {
     const result = db.query({ serverId: 'host', device: 'gpu:uuid', metric: 'util', rangeMs: 7 * DAY, end: Math.min(at + 120000, Date.now() + 30000) });
     for (const p of result.points.filter((p) => p.value != null)) { expect(p.value).toBeGreaterThanOrEqual(p.min); expect(p.value).toBeLessThanOrEqual(p.max); }
   });
+  it('reserves the final worker request for shutdown when the backlog is full', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-history-test-')); directories.push(directory);
+    const store = new HistoryStore(directory);
+    const jobs = Array.from({ length: 256 }, () => store.request('load'));
+    const extra = store.request('load');
+    const closing = store.close();
+    await expect(extra).rejects.toThrow('backlog');
+    await Promise.all([...jobs, closing]);
+    expect(store.pending.size).toBe(0);
+  });
+  it('rejects a pending close if a worker exits without acknowledging it', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-history-test-')); directories.push(directory);
+    const store = new HistoryStore(directory);
+    vi.spyOn(store.worker, 'postMessage').mockImplementationOnce(() => {});
+    const closing = store.close();
+    void store.worker.terminate();
+    await expect(closing).rejects.toThrow(/worker exited/);
+  });
   it('reports a corrupt legacy file but continues recording new data', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-history-test-')); directories.push(directory);
     fs.writeFileSync(path.join(directory, 'history.json'), '{');

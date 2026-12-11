@@ -53,6 +53,9 @@ jobs:
       - name: Drawer interactions, delayed IPC and monitoring failures
         run: npm run test:desktop
 
+      - name: Collector and notification drawers across all languages
+        run: npm run test:collector
+
       - name: File, editor, relay and resume workflow checks
         run: npm run test:workflow
 
@@ -89,4 +92,6 @@ jobs:
             test-artifacts/monitor
             test-artifacts/workbench-v18
             test-artifacts/research
+            test-artifacts/collector
+            test-artifacts/desktop-regressions-failure.png
           if-no-files-found: ignore

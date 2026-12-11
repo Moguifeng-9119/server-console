@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 const stack: HTMLElement[] = [];
 let layer = 100;
-const focusable = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]';
+const focusable = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex="0"]';
 
 export function useDialogFocus(open: boolean, ref: RefObject<HTMLElement>, onClose: () => void) {
   const close = useRef(onClose);

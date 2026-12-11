@@ -18,7 +18,9 @@
 
 </details>
 
-## Novidades da 0.20.0
+## Novidades da 0.21.0
+
+- Escolha SSH direto ou um [coletor permanente](docs/HEADLESS-MONITOR.md). Consulte [entregas](assets/screenshots/deliveries.png) e novas tentativas de webhook e Feishu em Alertas.
 
 - Consulte os processos da GPU por usuário, memória e utilização. Abra uma execução verificada, exporte o ambiente em JSON ou consulte o MLflow via SSH em modo somente leitura.
 
@@ -40,7 +42,7 @@
 
 - Diagnóstico e backup de configuração sem credenciais ajudam na recuperação e migração. Webhooks HTTPS são opcionais e desativados inicialmente. Um coletor sem interface iniciado à parte mantém histórico com o aplicativo fechado.
 
-[0.20.0 release notes](docs/RELEASE-v0.20.0.md) · [Validation](docs/VALIDATION-0.20.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Primeiros passos
 
@@ -81,7 +83,7 @@ npm run test:workflow
 
 O registro de validação detalha testes reais de SSH, pacotes de desktop e uma simulação de dez servidores, incluindo o equipamento e o escopo.
 
-[Current validation ledger](docs/VALIDATION-0.20.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Idiomas e guias
 

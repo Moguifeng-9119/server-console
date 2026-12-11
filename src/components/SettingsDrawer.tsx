@@ -59,7 +59,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [hosts, setHosts] = useState<TrustedHost[]>([]);
   const [closeAction, setCloseAction] = useState<'ask' | 'minimize' | 'exit'>('ask');
   const [webhookUrl, setWebhookUrl] = useState('');
-  const [savedWebhook, setSavedWebhook] = useState<string | null>(null);
+  const [savedWebhook, setSavedWebhook] = useState<Awaited<ReturnType<NonNullable<typeof api>['webhookGet']>> | null>(null);
   const [snippets, setSnippets] = useState<Array<{ id: string; name: string; cmd: string }>>([]);
   const [rules, setRules] = useState<ForwardingRule[]>([]);
   const [exportPass, setExportPass] = useState('');
@@ -73,7 +73,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     a.securityGet().then((o) => setTofu(o.tofu)).catch(fail);
     a.hostKeysList().then(setHosts).catch(fail);
     let live = true, eventReceived = false;
-    a.webhookGet().then((o) => { if (live) { setWebhookUrl(o.url || ''); setSavedWebhook(o.url || ''); } }).catch(fail);
+    a.webhookGet().then((o) => { if (live) setSavedWebhook(o); }).catch(fail);
     a.snippetsList().then(setSnippets).catch(fail);
     a.forwardingsList().then(setRules).catch(fail);
     a.getAppSettings().then((o) => {
@@ -288,30 +288,39 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           <label>{t('settings.webhook')}</label>
           <div className="row" style={{ gap: 6 }}>
             <input
-              className="mini mono"
+              className="mini mono" type="password" autoComplete="new-password"
               style={{ flex: 1 }}
               aria-label={t('settings.webhook')} value={webhookUrl} disabled={savedWebhook === null}
               onChange={(e) => setWebhookUrl(e.target.value)}
-              placeholder={t('settings.webhookPh')}
+              placeholder={savedWebhook?.endpoint || t('settings.webhookPh')}
             />
             <button
               className="btn"
-              disabled={busy || savedWebhook === null}
-              onClick={() => run(api?.webhookSet({ url: webhookUrl.trim() }).then((ok) => { if (ok) setSavedWebhook(webhookUrl.trim()); return ok; }))}
+              disabled={busy || savedWebhook === null || !webhookUrl.trim()}
+              onClick={() => run(api?.webhookSet({ url: webhookUrl.trim() }).then(async (ok) => {
+                if (ok && api) { setSavedWebhook(await api.webhookGet()); setWebhookUrl(''); }
+                return ok;
+              }))}
             >
               {t('workbench.save')}
             </button>
             <button
               className="btn"
-              disabled={busy || !savedWebhook || savedWebhook !== webhookUrl.trim()}
-              title={t(savedWebhook === webhookUrl.trim() ? 'settings.webhookTest' : 'shell.saveFirst')}
+              disabled={busy || !savedWebhook?.configured || !!webhookUrl.trim()}
+              title={t(!webhookUrl.trim() ? 'settings.webhookTest' : 'shell.saveFirst')}
               onClick={() => run(api?.webhookSend({ title: 'ServerConsole', body: t('workbench.testAlert') }).then((result) => {
                 if (!result.ok || !result.data) throw new Error(result.error || t('features.notificationNotDelivered'));
               }), t('features.notificationSent'))}
             >
               {t('settings.webhookTest')}
             </button>
+            {(savedWebhook?.configured || savedWebhook?.locked) && <button className="btn" disabled={busy} onClick={() => run(api?.webhookSet({ url: '' }).then(async (ok) => {
+              if (ok && api) { setSavedWebhook(await api.webhookGet()); setWebhookUrl(''); }
+              return ok;
+            }))}>{t('deliveries.clear')}</button>}
           </div>
+          {savedWebhook?.sessionOnly && <small className="dim">{t('deliveries.sessionOnly')}</small>}
+          {savedWebhook?.locked && <small role="alert">{t('deliveries.locked')}</small>}
         </div>
 
         </section>}

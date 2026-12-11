@@ -78,6 +78,7 @@ async function main() {
     browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(7500);
+    page.setDefaultNavigationTimeout(30000);
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(installFixture); await page.addInitScript(installRegressionFixture);
     await page.goto(`http://127.0.0.1:${server.address().port}`); await emitSamples(page);

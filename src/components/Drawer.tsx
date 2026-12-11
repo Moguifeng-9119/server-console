@@ -12,7 +12,7 @@ type Props = {
   tools?: ReactNode;
 };
 
-const widths = { settings: 680, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800 };
+const widths = { settings: 680, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800, source: 540 };
 
 export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Props) {
   const { t } = useTranslation();
