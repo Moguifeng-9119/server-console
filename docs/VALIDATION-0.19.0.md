@@ -11,7 +11,7 @@ Date: 2026-12-12 (Asia/Shanghai)
 | SSH/SFTP smoke | Two authenticated loopback fixtures passed collection, file/directory transfer, relay and failure paths |
 | Native Windows package | Local NSIS build with optional native rebuild disabled, 24 terminal, 36 window/language/scale and 15 packaged IPC checks passed against the final source-matching executable |
 | Real SSH task-to-run chain | One trusted server passed. The owned task exited 7, persisted loss values 0.5 / 0.3 / null and synthetic NaN/OOM evidence, then removed its exact directory. A second host closed the connection before SSH negotiation |
-| Cross-platform source/package workflows | Pending this release commit; update this ledger with successful workflow IDs before publishing |
+| Cross-platform source/package workflows | [Source CI](https://github.com/Moguifeng-9119/server-console/actions/runs/48891949687) and [desktop packages](https://github.com/Moguifeng-9119/server-console/actions/runs/48891952419) passed on Linux, Windows and macOS for `7c82204`. Windows installer upgrade and macOS universal architecture checks passed |
 | Signing | Windows unsigned; macOS unsigned/unnotarized with manual updating |
 
 ## Native desktop load
