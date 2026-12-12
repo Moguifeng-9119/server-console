@@ -142,7 +142,7 @@ remains a gap; interpolated display motion is not an additional observation.
 
 Reports use persisted history and its coverage. They are not billing records.
 User GPU time excludes disconnected intervals and does not prove exclusive use.
-Raw observations expire after 24 hours; minute summaries and usage data expire
+Second-level GPU measurements expire after 24 hours. Minute summaries and usage data expire
 after 30 days. The separately started [headless collector](HEADLESS-MONITOR.md)
 can store its own history on an always-on machine while the desktop is closed.
 

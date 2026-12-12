@@ -6,14 +6,18 @@ configuration migration and optional notifications, see the
 [current validation ledger](VALIDATION-0.22.1.md) distinguishes implemented tools,
 real-host acceptance and pending platform coverage.
 
-## Monitoring history (0.13.0)
+## Monitoring history
 
 Use **History** on an overview card, or the **History** tab within a server. Choose 30 minutes, 1 hour, 12 hours, 1 day or 1 week, then a GPU/system and metric. Hover the chart for timestamps and values. Missing observations remain gaps. Stale live panels retain cached values with their sample age and disable process actions.
 
-The local `monitoring.sqlite` database keeps 24 hours of raw data and 30 days of minute summaries. It cleans expired records and reclaims pages at startup and every 15 minutes. Sampling requires the desktop app to remain running; quitting leaves a gap until it starts again. The old JSON history imports once. See [storage measurement](VALIDATION-0.13.0.md).
+The local `monitoring.sqlite` database keeps 24 hours of second-level GPU data and 30 days of minute summaries. It cleans expired records and reclaims pages at startup and every 15 minutes. Direct SSH sampling stops when you quit the desktop app. A separately configured [headless collector](HEADLESS-MONITOR.md) can continue on an always-on host. The old JSON history imports once. The [seven-day storage measurement](VALIDATION-0.22.1.md#seven-days-of-hardware-history) covers a single GPU and shared host data.
 
 
 This guide expands the README with first-use steps, transfer decisions, staging recovery, keyboard controls and a source map. The [Chinese guide](USER-GUIDE.zh-CN.md) covers the same workflows.
+
+## Appearance and commands
+
+Open **Settings → Appearance** and choose **Light** and **Glass**. High contrast keeps panels solid. In **Parallel Commands**, open [Command history](../assets/screenshots/commands.png) to search by command or server. Selecting a result fills the command field. Check the targets before running it. **Stop** closes the local SSH channels. A remote process can keep running.
 
 ## Start with a connection
 
