@@ -17,7 +17,9 @@
 
 </details>
 
-## Novedades de 0.22.0
+## Novedades de 0.22.1
+
+- En [Ajustes → Apariencia](assets/screenshots/settings-en.png), elige el tema claro y «Vidrio» sin cambiar la transparencia de Windows. Los túneles detenidos siguen desactivados tras reiniciar. Los comandos rápidos se actualizan en la vista del servidor al guardarlos.
 
 - Compara cambios de YAML, JSON y Python en el [editor remoto](assets/screenshots/editor.png), busca por bloques en registros grandes y ordena tareas en [tu cola](assets/screenshots/queue.png). Revisa scripts de Slurm, envía trabajos, consulta su estado y confirma la cancelación de tus trabajos individuales.
 
@@ -43,7 +45,7 @@
 
 - Diagnóstico y copias de configuración sin credenciales para recuperar y migrar. Webhooks HTTPS opcionales, desactivados por defecto. El recolector sin interfaz se inicia aparte para guardar historial con el escritorio cerrado.
 
-[Notas de la versión 0.22.0](docs/RELEASE-v0.22.0.md) · [Validación](docs/VALIDATION-0.22.0.md) · [Espacios de trabajo y herramientas](docs/WORKBENCH-GUIDE.md)
+[Notas de la versión 0.22.1](docs/RELEASE-v0.22.1.md) · [Validación](docs/VALIDATION-0.22.1.md) · [Espacios de trabajo y herramientas](docs/WORKBENCH-GUIDE.md)
 
 ## Primeros pasos
 
@@ -87,7 +89,7 @@ npm run test:previews
 
 El registro de validación detalla las pruebas SSH reales, los paquetes de escritorio y la simulación de diez servidores, con el equipo utilizado y los límites de las pruebas.
 
-[Validación de esta versión](docs/VALIDATION-0.22.0.md) · [Empaquetado](.github/workflows/package.yml) · [Metodología de rendimiento](docs/BENCHMARKS.md)
+[Validación de esta versión](docs/VALIDATION-0.22.1.md) · [Empaquetado](.github/workflows/package.yml) · [Metodología de rendimiento](docs/BENCHMARKS.md)
 
 ## Idiomas y guías
 

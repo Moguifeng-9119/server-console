@@ -43,7 +43,10 @@ let configWatchPath = '';
 let knownAliases = null; // 上次 config 的别名集合（null=尚未建立基线，首次不报删除）
 
 function broadcast(channel, payload) {
-  for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload);
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w.isDestroyed?.() || w.webContents.isDestroyed?.()) continue;
+    try { w.webContents.send(channel, payload); } catch (error) { logError('broadcast ' + channel, error); }
+  }
 }
 
 function logError(tag, e) {
@@ -550,8 +553,10 @@ function registerIpc() {
   ipcMain.handle('snippets:list', () => snippets);
   ipcMain.handle('snippets:set', (_e, list) => {
     if (!validSnippets(list)) throw new Error('Invalid command snippets');
+    if (list.some((sn) => !sn.name.trim() || !sn.cmd.trim())) throw new Error(lang.t('settings.incompleteSnippet'));
     snippetsFile.write(list);
     snippets = list;
+    broadcast('snippets:changed', list);
     return true;
   });
 
@@ -856,6 +861,7 @@ function registerIpc() {
     const warnings = [workbench, productivity, cmdHistory, syncPlanner, devsync, transfers]
       .map((service) => service.stateFile.warning).filter(Boolean);
     if (snippetsFile.warning) warnings.push(snippetsFile.warning);
+    if (forwardings?.stateFile.warning) warnings.push(forwardings.stateFile.warning);
     if (transfers.staging.journal.loadError) warnings.push({ file: 'transfers.json.staging.json', locked: true });
     const storage = store.info();
     if (storage.migrationError) warnings.push({ file: 'servers.json', locked: true, keychainLocked: storage.keychainLocked });
@@ -918,7 +924,10 @@ function registerIpc() {
     if (req?.operation === 'serviceOpen') {
       const template = await workbench.request({ ...req, operation: 'serviceTemplate' });
       const existing = forwardings.list().find((rule) => rule.serverId === req.serverId && rule.localPort === template.localPort && rule.remoteHost === '127.0.0.1' && rule.remotePort === template.remotePort);
-      if (!existing || existing.status !== 'listening') await forwardings.upsert({ id: existing?.id, serverId: req.serverId, localPort: template.localPort, remoteHost: '127.0.0.1', remotePort: template.remotePort, enabled: true });
+      if (!existing || existing.status !== 'listening') {
+        const opened = await forwardings.upsert({ id: existing?.id, serverId: req.serverId, localPort: template.localPort, remoteHost: '127.0.0.1', remotePort: template.remotePort, enabled: true });
+        if (!opened) throw new Error(lang.t('aborted'));
+      }
       await require('electron').shell.openExternal(template.url); return template;
     }
     if (productivity && productivity.supports(req?.operation)) return productivity.request(req || {});
@@ -951,15 +960,23 @@ function registerIpc() {
   const forwardingList = () => (forwardings ? forwardings.list() : []);
 
   ipcMain.handle('forwardings:list', () => forwardingList());
-  ipcMain.handle('forwardings:upsert', wrap((rule) => forwardings.upsert(rule)));
+  ipcMain.handle('forwardings:upsert', wrap(async (rule) => {
+    getCfg(rule.serverId);
+    const id = await forwardings.upsert(rule);
+    if (!id) throw new Error(lang.t('aborted'));
+    return id;
+  }));
   ipcMain.handle('forwardings:remove', wrap((id) => forwardings.remove(id)));
   ipcMain.handle('forwardings:start', wrap(async (id) => {
     const rule = forwardingList().find((r) => r.id === id);
     if (!rule) throw new Error(lang.t('serverMissing'));
-    await forwardings.start(rule);
+    if (!await forwardings.start(rule)) throw new Error(lang.t('aborted'));
     return true;
   }));
-  ipcMain.handle('forwardings:stop', wrap((id) => forwardings.stop(id)));
+  ipcMain.handle('forwardings:stop', wrap(async (id) => {
+    if (!await forwardings.stop(id)) throw new Error(lang.t('aborted'));
+    return true;
+  }));
 
   ipcMain.handle('transfer:list', () => transfers.list());
   ipcMain.handle('transfer:pause', (_e, id) => transfers.pause(id));

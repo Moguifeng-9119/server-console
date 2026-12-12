@@ -2,8 +2,8 @@ import { useEffect, useState, useRef } from 'react';
 import { api } from '../api';
 import { useStore, type Density, type ThemeMode } from '../state';
 import { useTranslation } from 'react-i18next';
-import { Activity, Clock3, Download, Moon, Monitor, Settings, Shield, Smartphone, Sun, Workflow } from 'lucide-react';
-import { alertTemperature, refreshIntervals, savePreference, thresholdLimits } from '../telemetry/preferences';
+import { Activity, Clock3, Download, Layers2, Moon, Monitor, Settings, Shield, Smartphone, Square, Sun, Workflow } from 'lucide-react';
+import { alertTemperature, applyPanelMaterial, panelChoices, refreshIntervals, savePreference, thresholdLimits, type PanelMaterial } from '../telemetry/preferences';
 import { Drawer } from './Drawer';
 import { CredentialStatus } from './CredentialStatus';
 import { LANGUAGES, changeLanguage } from '../i18n';
@@ -12,6 +12,42 @@ import type { StatusPageInfo, UpdateStatus } from '../types';
 
 const sections = { appearance: Sun, monitoring: Activity, security: Shield, workflow: Workflow, activity: Clock3, mobile: Smartphone, updates: Download };
 const themeIcons = { system: Monitor, light: Sun, dark: Moon };
+const materialIcons = { system: Monitor, glass: Layers2, solid: Square };
+const emptyRule = { serverId: '', localPort: '', remoteHost: '127.0.0.1', remotePort: '' };
+const validPort = (text: string) => /^\d{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535;
+
+function MaterialPicker() {
+  const { t } = useTranslation();
+  const [material, setMaterial] = useState<PanelMaterial>(() => {
+    const current = document.documentElement.dataset.material;
+    return current === 'glass' || current === 'solid' ? current : 'system';
+  });
+  const labels = { system: t('settings.themeSystem'), glass: t('shell.glass'), solid: t('shell.solid') };
+  function choose(mode: PanelMaterial) {
+    setMaterial(mode);
+    applyPanelMaterial(mode);
+    savePreference('sc.opaque', panelChoices[mode]);
+  }
+  return (
+    <div className="field panel-material">
+      <span id="material-label">{t('shell.panelMaterial')}</span>
+      <div className="material-picker" role="radiogroup" aria-labelledby="material-label" aria-describedby="material-hint">
+        {(Object.keys(panelChoices) as PanelMaterial[]).map((mode) => {
+          const Icon = materialIcons[mode];
+          return <label key={mode}>
+            <input type="radio" name="panel-material" value={mode} checked={material === mode} onChange={() => choose(mode)} />
+            <span><Icon size={15} fill={mode === 'solid' ? 'currentColor' : 'none'} aria-hidden />{labels[mode]}</span>
+          </label>;
+        })}
+      </div>
+      <div className="note" id="material-hint" role="status">
+        <span className="material-glass">{t('shell.usingGlass')}</span>
+        <span className="material-solid">{t('shell.usingSolid')}</span>
+        <span className="material-contrast">{t('shell.contrastSolid')}</span>
+      </div>
+    </div>
+  );
+}
 
 export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const {
@@ -41,7 +77,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     if (!languagePending.current) setSelectedLanguage(i18n.language);
   }, [i18n.language]);
   const [section, setSection] = useState('appearance');
-  const [opaque, setOpaque] = useState(() => document.documentElement.dataset.opaque === 'true');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [settingsReady, setSettingsReady] = useState(false);
@@ -63,21 +98,51 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [webhookUrl, setWebhookUrl] = useState('');
   const [savedWebhook, setSavedWebhook] = useState<Awaited<ReturnType<NonNullable<typeof api>['webhookGet']>> | null>(null);
   const [snippets, setSnippets] = useState<Array<{ id: string; name: string; cmd: string }>>([]);
+  const [snippetsReady, setSnippetsReady] = useState(false);
+  const savedSnippets = useRef(snippets);
+  const savingSnippets = useRef(false);
+  const closePanel = () => {
+    if (savingSnippets.current) return;
+    const saved = savedSnippets.current;
+    const dirty = snippets.length !== saved.length || snippets.some(({ id, cmd, name }, i) =>
+      id !== saved[i].id || cmd !== saved[i].cmd || name !== saved[i].name);
+    if (!dirty || window.confirm(t('settings.discardSnippets'))) onClose();
+  };
+  const saveSnippets = () => {
+    if (!api || savingSnippets.current) return;
+    savingSnippets.current = true;
+    run(api.snippetsSet(snippets).then((ok) => {
+      if (ok) savedSnippets.current = snippets;
+      return ok;
+    }).finally(() => { savingSnippets.current = false; }), t('settings.snippetsSaved'));
+  };
+  const incompleteSnippet = snippets.some((s) => !s.name.trim() || !s.cmd.trim());
+  const lockSnippets = busy || !snippetsReady;
   const [rules, setRules] = useState<ForwardingRule[]>([]);
   const [exportPass, setExportPass] = useState('');
-  const [newRule, setNewRule] = useState({ serverId: '', localPort: '', remoteHost: '127.0.0.1', remotePort: '' });
+  const [newRule, setNewRule] = useState(emptyRule);
+  const invalidPort = [newRule.localPort, newRule.remotePort].some((text) => !!text && !validPort(text));
   const [statusPage, setStatusPage] = useState<StatusPageInfo | null>(null);
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
 
   useEffect(() => {
     if (!api) return;
     const a = api;
-    a.securityGet().then((o) => setTofu(o.tofu)).catch(fail);
-    a.hostKeysList().then(setHosts).catch(fail);
-    let live = true, eventReceived = false;
-    a.webhookGet().then((o) => { if (live) setSavedWebhook(o); }).catch(fail);
-    a.snippetsList().then(setSnippets).catch(fail);
-    a.forwardingsList().then(setRules).catch(fail);
+    let live = true, eventReceived = false, rulesChanged = false;
+    const report = (error: unknown) => { if (live) fail(error); };
+    a.securityGet().then((o) => { if (live) setTofu(o.tofu); }).catch(report);
+    a.hostKeysList().then((list) => { if (live) setHosts(list); }).catch(report);
+    a.webhookGet().then((o) => { if (live) setSavedWebhook(o); }).catch(report);
+    a.snippetsList().then((list) => {
+      if (live) { savedSnippets.current = list; setSnippets(list); setSnippetsReady(true); }
+    }).catch(report);
+    const offRules = a.onForwardingsChanged((list) => {
+      rulesChanged = true;
+      if (live) setRules(list);
+    });
+    a.forwardingsList().then((list) => {
+      if (live && !rulesChanged) setRules(list);
+    }).catch((error) => { if (!rulesChanged) report(error); });
     a.getAppSettings().then((o) => {
       if (!live) return;
       setCloseAction(o.closeAction);
@@ -85,10 +150,9 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
       setUpdateSupported(o.updateSupported !== false);
       if (typeof o.updateAutoInstall === 'boolean') setAutoInstall(o.updateAutoInstall);
       setSettingsReady(true);
-    }).catch(fail);
-    const offStatus = a.onUpdateStatus?.((next) => { eventReceived = true; setUpdate(next); });
-    a.getUpdateStatus().then((next) => { if (live && !eventReceived) setUpdate(next); }).catch(fail);
-    const offRules = a.onForwardingsChanged(setRules);
+    }).catch(report);
+    const offStatus = a.onUpdateStatus?.((next) => { eventReceived = true; if (live) setUpdate(next); });
+    a.getUpdateStatus().then((next) => { if (live && !eventReceived) setUpdate(next); }).catch((error) => { if (!eventReceived) report(error); });
     return () => { live = false; offRules?.(); offStatus?.(); };
   }, []);
   const [autoInstall, setAutoInstall] = useState(false);
@@ -123,7 +187,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   ];
 
   return (
-    <Drawer id="settings" icon={Settings} title={t('settings.title')} onClose={onClose}>
+    <Drawer id="settings" icon={Settings} title={t('settings.title')} onClose={closePanel}>
       <div className="settings-body">
         <div className="settings-tabs" role="group" aria-label={t('settings.title')}>
           {Object.entries(sections).map(([key, Icon]) => <button aria-pressed={section === key} aria-controls={section === key ? 'settings-' + key : undefined} id={'settings-tab-' + key} className={section === key ? 'on' : ''} key={key}
@@ -132,10 +196,10 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         <div className="settings-scroll" key={section}>
         {status && <div className="inline-status" role="status">{status}</div>}
 
-        {section === 'appearance' && <section className="settings-pane" id="settings-appearance"  aria-labelledby="settings-tab-appearance">
+        {section === 'appearance' && <section className="settings-pane" id="settings-appearance" aria-labelledby="settings-tab-appearance">
         <div className="field">
-          <label>{t('settings.theme')}</label>
-          <div className="seg">
+          <span id="theme-label">{t('settings.theme')}</span>
+          <div className="seg" role="group" aria-labelledby="theme-label">
             {themes.map(([v, l]) => {
               const Icon = themeIcons[v];
               return <button key={v} aria-pressed={theme === v} className={theme === v ? 'on' : ''} onClick={() => setTheme(v)}>
@@ -145,9 +209,11 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
+        <MaterialPicker />
+
         <div className="field">
-          <label>{t('settings.language')}</label>
-          <select className="mini" aria-label={t('settings.language')} value={selectedLanguage} onChange={(e) => {
+          <label htmlFor="settings-language">{t('settings.language')}</label>
+          <select id="settings-language" className="mini" value={selectedLanguage} onChange={(e) => {
             const code = e.target.value;
             const request = ++languageRequest.current;
             languagePending.current = true;
@@ -170,8 +236,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="field">
-          <label>{t('settings.density')}</label>
-          <div className="seg">
+          <span id="density-label">{t('settings.density')}</span>
+          <div className="seg" role="group" aria-labelledby="density-label">
             {densities.map(([v, l]) => (
               <button key={v} aria-pressed={density === v} className={density === v ? 'on' : ''} onClick={() => setDensity(v)}>
                 {l}
@@ -181,10 +247,10 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="field">
-          <label>{t('settings.closeAction')}</label>
+          <label htmlFor="settings-close-action">{t('settings.closeAction')}</label>
           <select
-            className="mini"
-            aria-label={t('settings.closeAction')} value={closeAction} disabled={!settingsReady || busy}
+            id="settings-close-action" className="mini"
+            value={closeAction} disabled={!settingsReady || busy}
             onChange={(e) => {
               const v = e.target.value as 'ask' | 'minimize' | 'exit';
               run(api?.setAppSettings({ closeAction: v }).then((ok) => { if (ok) setCloseAction(v); return ok; }));
@@ -194,16 +260,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             <option value="minimize">{t('settings.caMinimize')}</option>
             <option value="exit">{t('settings.caExit')}</option>
           </select>
-        </div>
-
-        <div className="field">
-          <label className="appearance-switch">{t('shell.lessGlass')}
-            <input type="checkbox" role="switch" checked={opaque} onChange={(event) => {
-              const enabled = event.target.checked;
-              document.documentElement.dataset.opaque = String(enabled);
-              savePreference('sc.opaque', enabled ? '1' : '0'); setOpaque(enabled);
-            }} />
-          </label>
         </div>
         </section>}
         {section === 'monitoring' && <section className="settings-pane" id="settings-monitoring" aria-labelledby="settings-tab-monitoring">
@@ -242,15 +298,13 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="field">
-          <label>
-            {t('settings.tempAlert', { v: tempAlert })}<span className="faint">{t('settings.tempAlertNote')}</span>
-          </label>
+          <label htmlFor="monitor-temperature">{t('settings.tempAlert', { v: tempAlert })}</label>
           <div className="row">
             <input
               type="range"
               min={alertTemperature.min}
               max={alertTemperature.max}
-              aria-label={t('settings.tempAlert', {v: tempAlert})} value={tempAlert}
+              id="monitor-temperature" aria-describedby="temperature-note" value={tempAlert}
               style={{ flex: 1 }}
               onChange={(e) => setTempAlert(Number(e.target.value))}
             />
@@ -258,6 +312,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
               {tempAlert}°C
             </b>
           </div>
+          <div className="note" id="temperature-note">{t('settings.tempAlertNote')}</div>
         </div>
 
         <div className="field">
@@ -306,9 +361,9 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input
               type="checkbox"
-              checked={tofu ?? true}
-              disabled={!api || tofu === null}
-              onChange={(e) => api?.securitySet({ tofu: e.target.checked }).then((o) => { setTofu(o.tofu); setStatus(t('workbench.saved')); }).catch(fail)}
+              checked={tofu ?? false}
+              disabled={!api || tofu == null || busy}
+              onChange={(e) => run(api?.securitySet({ tofu: e.target.checked }).then((o) => setTofu(o.tofu)))}
             />
             {t('settings.tofu')}
           </label>
@@ -334,10 +389,14 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
                   </span>
                   <button
                     className="btn mini"
+                    disabled={!api || busy}
                     onClick={() => {
                       const a = api;
                       if (!a) return;
-                      a.hostKeysRemove(h.keyId).then(() => a.hostKeysList().then(setHosts)).catch(fail);
+                      run(a.hostKeysRemove(h.keyId).then(async (removed) => {
+                        setHosts(await a.hostKeysList());
+                        return removed;
+                      }));
                     }}
                   >
                     {t('settings.remove')}
@@ -350,13 +409,13 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
 
         </section>}
         {section === 'workflow' && <section className="settings-pane" id="settings-workflow" aria-labelledby="settings-tab-workflow">
-        <div className="field">
+        <div className="field snippet-editor">
           <label>{t('settings.snippets')}</label>
           {snippets.map((sn, i) => (
-            <div className="row" style={{ gap: 6, marginBottom: 6 }} key={sn.id}>
+            <div className="snippet-fields" key={sn.id}>
               <input
                 className="mini"
-                style={{ width: 130 }}
+                aria-label={t('settings.snippetName') + ' ' + (i + 1)} disabled={lockSnippets}
                 value={sn.name}
                 placeholder={t('settings.snippetName')}
                 onChange={(e) =>
@@ -365,29 +424,31 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
               />
               <input
                 className="mini mono"
-                style={{ flex: 1 }}
+                aria-label={t('settings.snippetCmd') + ' ' + (i + 1)} disabled={lockSnippets}
                 value={sn.cmd}
                 placeholder={t('settings.snippetCmd')}
                 onChange={(e) =>
                   setSnippets((prev) => prev.map((x, j) => (j === i ? { ...x, cmd: e.target.value } : x)))
                 }
               />
-              <button className="btn mini danger" onClick={() => setSnippets((prev) => prev.filter((_, j) => j !== i))}>
+              <button className="btn mini danger" disabled={lockSnippets} aria-label={t('settings.del') + ' ' + (sn.name || (i + 1))} onClick={() => setSnippets((prev) => prev.filter((_, j) => j !== i))}>
                 {t('settings.del')}
               </button>
             </div>
           ))}
-          <div style={{ display: 'flex', gap: 6 }}>
+          {incompleteSnippet && <div className="note" role="status">{t('settings.incompleteSnippet')}</div>}
+          <div className="workflow-actions">
             <button
               className="btn mini"
+              disabled={lockSnippets}
               onClick={() => setSnippets((prev) => [...prev, { id: `sn_${Date.now().toString(36)}`, name: '', cmd: '' }])}
             >
               {t('settings.addSnippet')}
             </button>
-            <span style={{ flex: 1 }} />
             <button
               className="btn mini primary"
-              onClick={() => run(api?.snippetsSet(snippets.filter((s) => s.name.trim() && s.cmd.trim())))}
+              disabled={lockSnippets || incompleteSnippet}
+              onClick={saveSnippets}
             >
               {t('settings.saveSnippets')}
             </button>
@@ -396,72 +457,66 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
 
         <div className="field">
           <label>{t('settings.portForward')}</label>
-          {rules.length > 0 && (
-            <div className="audit">
-              {rules.map((r) => {
-                const srv = configs.find((c) => c.id === r.serverId);
-                return (
-                  <div className="e" key={r.id} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span className="mono" style={{ flex: 1 }}>
-                      :{r.localPort} → {r.remoteHost}:{r.remotePort} <span style={{ color: 'var(--text-faint)' }}>@{srv?.name || '?'}</span>
-                    </span>
-                    <span
-                      style={{ color: r.status === 'listening' ? 'var(--ok)' : r.status === 'error' ? 'var(--crit)' : 'var(--text-faint)' }}
-                      title={r.error}
-                    >
-                      {r.status === 'listening' ? t('settings.fwListening') : r.status === 'error' ? t('settings.fwError') : t('settings.fwStopped')}
-                    </span>
-                    {r.status === 'listening' ? (
-                      <button className="btn mini" onClick={() => run(api?.forwardingsStop(r.id))}>
-                        {t('settings.fwStop')}
-                      </button>
-                    ) : (
-                      <button className="btn mini" onClick={() => run(api?.forwardingsStart(r.id).then((x) => { if (x && !x.ok) throw new Error(x.error); }))}>
-                        {t('settings.fwStart')}
-                      </button>
-                    )}
-                    <button
-                      className="btn mini danger"
-                      onClick={() => run(api?.forwardingsRemove(r.id))}
-                    >
-                      {t('settings.fwDel')}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <div className="row" style={{ gap: 6, marginTop: 6 }}>
-            <select className="mini" value={newRule.serverId} onChange={(e) => setNewRule((p) => ({ ...p, serverId: e.target.value }))}>
-              <option value="">{t('settings.fwServer')}</option>
-              {configs.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <input className="mini num" style={{ width: 76 }} placeholder={t('settings.fwLocalPort')} value={newRule.localPort} onChange={(e) => setNewRule((p) => ({ ...p, localPort: e.target.value }))} />
-            <input className="mini mono" style={{ width: 110 }} placeholder={t('settings.fwRemoteHost')} value={newRule.remoteHost} onChange={(e) => setNewRule((p) => ({ ...p, remoteHost: e.target.value }))} />
-            <input className="mini num" style={{ width: 76 }} placeholder={t('settings.fwRemotePort')} value={newRule.remotePort} onChange={(e) => setNewRule((p) => ({ ...p, remotePort: e.target.value }))} />
+          {rules.map((r) => {
+            const srv = configs.find((c) => c.id === r.serverId);
+            const running = r.status === 'starting' || r.status === 'listening';
+            const statusLabel = r.status === 'starting' ? t('settings.fwStarting') : r.status === 'listening' ? t('settings.fwListening')
+              : r.status === 'error' ? t('settings.fwError') : t('settings.fwStopped');
+            return (
+              <div className="forward-row" key={r.id}>
+                <span className="mono forward-target">:{r.localPort} → {r.remoteHost}:{r.remotePort} <span className="dim">@{srv?.name || r.serverId}</span></span>
+                <span className={'forward-status ' + r.status}>{statusLabel}</span>
+                {!running && <button className="btn mini" disabled={busy} onClick={() => run(api?.forwardingsStart(r.id))}>
+                  {t('settings.fwStart')}
+                </button>}
+                {(running || r.enabled) && <button className="btn mini" onClick={() => run(api?.forwardingsStop(r.id))}>
+                  {t('settings.fwStop')}
+                </button>}
+                <button className="btn mini danger" disabled={busy && !running} onClick={() => run(api?.forwardingsRemove(r.id))}>
+                  {t('settings.fwDel')}
+                </button>
+                {r.error && <div role="alert" className="forward-error">{r.error}</div>}
+                {r.enabled && r.status === 'error' && <div className="note">{t('settings.fwRetry')}</div>}
+              </div>
+            );
+          })}
+          <div className="forward-form">
+            <label>{t('settings.fwServer')}
+              <select className="mini" disabled={busy} value={newRule.serverId} onChange={(e) => setNewRule((p) => ({ ...p, serverId: e.target.value }))}>
+                <option value="">—</option>
+                {configs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label>{t('settings.fwLocalPort')}
+              <input className="mini num" inputMode="numeric" disabled={busy} value={newRule.localPort}
+                aria-invalid={!!newRule.localPort && !validPort(newRule.localPort)}
+                onChange={(e) => setNewRule((p) => ({ ...p, localPort: e.target.value }))} />
+            </label>
+            <label>{t('settings.fwRemoteHost')}
+              <input className="mini mono" disabled={busy} value={newRule.remoteHost} placeholder="127.0.0.1"
+                onChange={(e) => setNewRule((p) => ({ ...p, remoteHost: e.target.value }))} />
+            </label>
+            <label>{t('settings.fwRemotePort')}
+              <input className="mini num" inputMode="numeric" disabled={busy} value={newRule.remotePort}
+                aria-invalid={!!newRule.remotePort && !validPort(newRule.remotePort)}
+                onChange={(e) => setNewRule((p) => ({ ...p, remotePort: e.target.value }))} />
+            </label>
+          </div>
+          <div className="workflow-actions">
+            {invalidPort && <div className="forward-error" role="alert">{t('backend.portInvalid')}</div>}
             <button
               className="btn mini primary"
-              onClick={() => {
-                const a = api;
-                if (!a) return;
-                run(a.forwardingsUpsert({
-                  serverId: newRule.serverId,
-                  localPort: Number(newRule.localPort),
-                  remoteHost: newRule.remoteHost.trim() || '127.0.0.1',
-                  remotePort: Number(newRule.remotePort),
-                  enabled: true,
-                }).then((r) => {
-                  if (r && !r.ok) throw new Error(r.error);
-                  else {
-                    setNewRule({ serverId: '', localPort: '', remoteHost: '127.0.0.1', remotePort: '' });
-                    void a.forwardingsList().then(setRules).catch(fail);
-                  }
-                }));
-              }}
+              disabled={!api || busy || !newRule.serverId || !newRule.localPort || !newRule.remotePort || invalidPort}
+              onClick={() => run(api?.forwardingsUpsert({
+                serverId: newRule.serverId,
+                localPort: Number(newRule.localPort),
+                remoteHost: newRule.remoteHost.trim() || '127.0.0.1',
+                remotePort: Number(newRule.remotePort),
+                enabled: true,
+              }).then((result) => {
+                if (!result.ok) throw new Error(result.error || t('settings.fwAddFail'));
+                setNewRule(emptyRule);
+              }))}
             >
               {t('settings.fwAdd')}
             </button>

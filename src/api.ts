@@ -73,6 +73,7 @@ interface Api {
 
   snippetsList: () => Promise<Array<{ id: string; name: string; cmd: string }>>;
   snippetsSet: (list: Array<{ id: string; name: string; cmd: string }>) => Promise<boolean>;
+  onSnippetsChanged: (cb: (list: Array<{ id: string; name: string; cmd: string }>) => void) => () => void;
 
   webhookGet: () => Promise<{ configured: boolean; endpoint: string; sessionOnly?: boolean; locked?: boolean }>;
   webhookQueue: (payload: { id: string; serverId: string; title: string; body: string }) => Promise<IpcResult<boolean>>;

@@ -7,7 +7,12 @@ Read the server label and connection/sample state before operating a task.
 ## Appearance and drawers
 
 Open [Settings → Appearance](../assets/screenshots/settings-en.png) to choose
-**Light**, adjust information density or enable **Reduce transparency**.
+**Light**, adjust information density and select **Panel appearance**.
+**System** follows the device's transparency preference. **Glass** adds a
+frosted background to the navigation and drawers even if the system has
+transparency disabled. **Solid** turns it off. High contrast and forced
+colors always use solid backgrounds. The note below the selector describes
+the active effect. A previous **Reduce transparency** choice maps to **Solid**.
 The light theme uses white reading surfaces and grayscale controls.
 Warning text and small severity indicators highlight thresholds.
 
@@ -16,6 +21,21 @@ the divider has focus and use the left and right arrow keys. Home and End
 select the narrowest and widest sizes. Press Enter or double-click the
 divider to restore the default width. The expand button fills the window
 without replacing the saved width. Press Escape to close the active drawer.
+
+## Quick commands and forwarding
+
+Open **Settings → Workflow**. Give each quick command a name and a command,
+then save. The list at the top of an open server updates immediately.
+Selecting a command runs it on that server. Delete an unwanted row explicitly.
+Closing the drawer with unsaved command changes asks you to confirm.
+
+For forwarding, select the SSH server and enter a local port, a host as seen
+from the server and its remote port. Choose **Add**. The listener binds to
+`127.0.0.1`. **Listening** confirms the local bind. Start the remote service
+separately. If a start fails, correct the cause and choose **Start** on the
+saved rule. **Stop** closes active clients and disables automatic startup.
+If saving that change fails, the listener closes and the app displays the
+error. Retry **Stop** when storage is available.
 
 ## Experiment workspaces
 

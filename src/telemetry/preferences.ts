@@ -8,6 +8,21 @@ export const splitLimits = { min: 20, max: 80, initial: 50 };
 export const drawerWidths = { settings: 680, workspace: 580, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800, source: 540, editor: 1040, slurm: 720, queue: 640 };
 export const drawerMin = (id: keyof typeof drawerWidths) => id === 'transfer' ? 520 : 380;
 export const drawerMax = 1800;
+// The original Reduce transparency switch stored 1 for solid panels.
+// With the switch off (0), panels followed the system preference.
+export const panelChoices = { system: '0', glass: 'glass', solid: '1' } as const;
+export type PanelMaterial = keyof typeof panelChoices;
+
+export function panelMaterial(value: string | null): PanelMaterial {
+  if (value === panelChoices.solid) return 'solid';
+  if (value === panelChoices.glass) return 'glass';
+  return 'system';
+}
+
+export function applyPanelMaterial(mode: PanelMaterial) {
+  document.documentElement.dataset.material = mode;
+}
+
 export const inRange = (value: unknown, limits: { min: number; max: number }): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= limits.min && value <= limits.max;
 

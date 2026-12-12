@@ -2,6 +2,60 @@ const assert = require('node:assert/strict');
 const { rendererSession } = require('./renderer-session.cjs');
 const { installFixture, emitSamples } = require('./renderer-fixture.cjs');
 
+async function checkMaterial(page, panel) {
+  const { shell } = require('../src/i18n/locales/en.json');
+  const media = await page.context().newCDPSession(page);
+  const setMedia = (transparency, contrast = 'no-preference', colors = 'none') => media.send('Emulation.setEmulatedMedia', {
+    features: [
+      { name: 'prefers-reduced-transparency', value: transparency },
+      { name: 'prefers-contrast', value: contrast },
+      { name: 'forced-colors', value: colors },
+    ],
+  });
+  const verify = async (selected, hint, glass) => {
+    const actual = await panel.evaluate((drawer) => {
+      const filters = [drawer, document.querySelector('.sidebar'), document.querySelector('.topbar')];
+      return {
+        selected: drawer.querySelector('input[name=panel-material]:checked')?.value,
+        applied: document.documentElement.dataset.material,
+        hint: drawer.querySelector('#material-hint').innerText.trim(),
+        blurred: filters.map((el) => getComputedStyle(el).backdropFilter.includes('blur(')),
+      };
+    });
+    assert.deepEqual(actual, { selected, applied: selected, hint, blurred: [glass, glass, glass] });
+  };
+  try {
+    const choices = panel.getByRole('radiogroup', { name: shell.panelMaterial });
+    const system = choices.getByRole('radio', { name: 'System' });
+    const glass = choices.getByRole('radio', { name: shell.glass });
+    const solid = choices.getByRole('radio', { name: shell.solid });
+    await setMedia('no-preference');
+    await verify('system', shell.usingGlass, true);
+    await setMedia('reduce');
+    await verify('system', shell.usingSolid, false);
+    await system.press('ArrowRight');
+    await verify('glass', shell.usingGlass, true);
+    assert.equal(await page.evaluate(() => localStorage.getItem('sc.opaque')), 'glass');
+    await setMedia('reduce', 'more');
+    await verify('glass', shell.contrastSolid, false);
+    await setMedia('no-preference', 'no-preference', 'active');
+    await verify('glass', shell.contrastSolid, false);
+    await setMedia('no-preference');
+    await verify('glass', shell.usingGlass, true);
+    await solid.click();
+    await verify('solid', shell.usingSolid, false);
+    await glass.click();
+    await system.click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('sc.opaque')), '0');
+    await verify('system', shell.usingGlass, true);
+    await solid.click();
+    console.log('PASS panel choice, arrow keys, OS transparency, high contrast and forced colors');
+  } finally {
+    await media.send('Emulation.setEmulatedMedia', { features: [] });
+    await media.detach();
+  }
+}
+
 function simulatedIpc() {
   const answers = [], fixture = window.__fixture;
   fixture.answers = answers;
@@ -14,7 +68,94 @@ function simulatedIpc() {
   } });
 }
 
+async function checkWorkflow(browser, url) {
+  const { settings, server, backend } = require('../src/i18n/locales/en.json');
+  const page = await browser.newPage({ viewport: { width: 1100, height: 740 }, colorScheme: 'light', reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(7000);
+  page.setDefaultNavigationTimeout(30000);
+  try {
+    await page.addInitScript(installFixture, 'en');
+    await page.addInitScript(() => {
+      const f = window.__fixture;
+      f.snippetPending = [];
+      window.api = new Proxy(window.api, { get(target, key) {
+        if (key === 'snippetsList') return () => new Promise((resolve) => f.snippetPending.push(resolve));
+        if (key === 'snippetsSet') return async (list) => { f.saved = list; f.callbacks.onSnippetsChanged?.(list); return true; };
+        if (key === 'forwardingsList') return () => new Promise((resolve) => { f.resolveRules = resolve; });
+        if (key === 'forwardingsStop') return async (id) => {
+          f.stopped = id; f.callbacks.onForwardingsChanged([{ ...f.rule, status: 'stopped', enabled: false, error: '' }]);
+          return { ok: true, data: true };
+        };
+        return target[key];
+      } });
+    });
+    await page.goto(url);
+    await emitSamples(page);
+    await page.locator('.nav-server').first().click();
+    await page.locator('.gpu-card').first().waitFor();
+    await page.waitForFunction(() => window.__fixture.snippetPending.length > 0);
+    await page.locator('.sidebar-foot button').last().click();
+    await page.locator('#settings-tab-workflow').click();
+    await page.locator('.sheet-grip').press('Home');
+    await page.waitForFunction(() => window.__fixture.snippetPending.length > 1 && window.__fixture.resolveRules);
+    const pane = page.locator('#settings-workflow');
+    const save = pane.getByRole('button', { name: settings.saveSnippets });
+    assert(await save.isDisabled());
+    assert(await pane.getByRole('button', { name: settings.addSnippet }).isDisabled());
+    await page.evaluate(() => {
+      const f = window.__fixture;
+      f.rule = { id: 'retry', serverId: 'fake1', localPort: 10001, remotePort: 11001, remoteHost: 'a'.repeat(70) + '.invalid',
+        enabled: true, status: 'error', error: 'offline fixture' };
+      f.callbacks.onForwardingsChanged([f.rule]);
+      f.resolveRules([]);
+      f.snippetPending.at(-1)([{ id: 'cmd', name: 'Before', cmd: 'echo fixture' }]);
+    });
+    await pane.getByText(settings.fwRetry).waitFor();
+    await pane.getByText('offline fixture').waitFor();
+    await pane.getByRole('button', { name: settings.fwStart }).waitFor();
+    await pane.locator('.snippet-fields input').first().fill('  ');
+    assert(await save.isDisabled());
+    assert(await pane.getByText(settings.incompleteSnippet).isVisible());
+    let warning;
+    page.once('dialog', async (dialog) => { warning = dialog.message(); await dialog.dismiss(); });
+    await page.keyboard.press('Escape');
+    assert.equal(warning, settings.discardSnippets);
+    assert.equal(await pane.locator('.snippet-fields input').first().inputValue(), '  ');
+    await pane.locator('.snippet-fields input').first().fill('Updated');
+    await pane.getByLabel(settings.fwLocalPort).fill('1e3');
+    await pane.getByLabel(settings.fwRemotePort).fill('8080');
+    await pane.getByLabel(settings.fwServer).selectOption('fake1');
+    await pane.getByText(backend.portInvalid).waitFor();
+    const add = pane.getByRole('button', { name: settings.fwAdd, exact: true });
+    assert(await add.isDisabled());
+    assert(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await pane.getByLabel(settings.fwLocalPort).fill('8080');
+    assert(await add.isEnabled());
+    await pane.getByRole('button', { name: settings.fwStop, exact: true }).click();
+    await pane.getByText(settings.fwStopped).waitFor();
+    assert.equal(await page.evaluate(() => window.__fixture.stopped), 'retry');
+    await save.click();
+    await page.getByText(settings.snippetsSaved).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__fixture.saved), [{ id: 'cmd', name: 'Updated', cmd: 'echo fixture' }]);
+    await page.evaluate(() => window.__fixture.snippetPending[0]([]));
+    await page.keyboard.press('Escape');
+    const choices = page.getByRole('combobox', { name: server.quickCommands });
+    await choices.waitFor();
+    assert.deepEqual(await choices.locator('option').allTextContents(), [server.quickCommands, 'Updated']);
+    await page.evaluate(() => window.__fixture.callbacks.onSnippetsChanged([]));
+    await choices.waitFor({ state: 'detached' });
+    assert.deepEqual(errors, []);
+    console.log('PASS workflow ignores stale lists, protects quick commands and displays forwarding retries in a narrow drawer');
+  } catch (error) {
+    await page.screenshot({ path: 'test-artifacts/workflow-settings-failure.png' });
+    console.error(errors); throw error;
+  } finally { await page.close(); }
+}
+
 async function verify(browser, url) {
+  await checkWorkflow(browser, url);
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce' });
   const errors = [];
   page.setDefaultTimeout(5000);
@@ -58,9 +199,7 @@ async function verify(browser, url) {
         await search.fill('new-progress'); assert.equal(await panel.locator('.td-task').count(), 1);
       }
       if (name === 'settings') {
-        const opaque = panel.getByRole('switch').first();
-        await opaque.click({ force: true });
-        assert.equal(await page.evaluate(() => document.documentElement.dataset.opaque), 'true');
+        await checkMaterial(page, panel);
         await panel.locator('#settings-tab-monitoring').click();
         await panel.locator('#monitor-crit').press('End');
         await panel.locator('#monitor-warn').press('Home');
@@ -85,7 +224,7 @@ async function verify(browser, url) {
     await page.locator('.nav-toggle').click(); assert(await page.locator('.sidebar').isHidden());
     await page.reload(); await emitSamples(page);
     assert(await page.locator('.sidebar').isHidden());
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.opaque), 'true');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.material), 'solid');
     await page.locator('.nav-toggle').click();
     await page.locator('.sidebar-foot button').last().click();
     await page.locator('#settings-tab-monitoring').click();

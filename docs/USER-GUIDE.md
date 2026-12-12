@@ -3,7 +3,7 @@
 For experiment workspaces, task/log workflows, Slurm, diagnostics,
 configuration migration and optional notifications, see the
 [workbench guide](WORKBENCH-GUIDE.md). The
-[current validation ledger](VALIDATION-0.22.0.md) distinguishes implemented tools,
+[current validation ledger](VALIDATION-0.22.1.md) distinguishes implemented tools,
 real-host acceptance and pending platform coverage.
 
 ## Monitoring history (0.13.0)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isThresholds, readSessionNames } from '../src/telemetry/preferences';
+import { isThresholds, panelMaterial, readSessionNames } from '../src/telemetry/preferences';
 import { exportPresentationBackup, importPresentationBackup, validatePresentationBackup, stagePresentationImport, settlePresentationImport, recoverPresentationImports } from '../src/telemetry/config-backup';
 
 function storage(seed: Record<string, string> = {}) {
@@ -8,6 +8,27 @@ function storage(seed: Record<string, string> = {}) {
     getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
 }
 describe('configuration presentation migration', () => {
+  it('keeps the previous switch semantics and accepts explicit glass in a backup', () => {
+    for (const [old, material] of [['1', 'solid'], ['0', 'system'], ['glass', 'glass']] as const) {
+      const preferences = { 'sc.opaque': old };
+      const copy = storage();
+      importPresentationBackup(copy, exportPresentationBackup(storage(preferences)));
+      expect(panelMaterial(copy.getItem('sc.opaque'))).toBe(material);
+      expect(exportPresentationBackup(copy)).toEqual(preferences);
+    }
+    expect(panelMaterial(null)).toBe('system');
+    expect(panelMaterial('invalid')).toBe('system');
+    expect(() => validatePresentationBackup({ 'sc.opaque': 'invalid' })).toThrow();
+  });
+  it('restores the last committed material after a restart without accepting a failed import', async () => {
+    const local = storage({ 'sc.opaque': '1' });
+    stagePresentationImport(local, 'glass', { 'sc.opaque': 'glass' });
+    stagePresentationImport(local, 'system', { 'sc.opaque': '0' });
+    await recoverPresentationImports(local, async () => [
+      { operationId: 'system', status: 'failed' }, { operationId: 'glass', status: 'committed' },
+    ]);
+    expect(exportPresentationBackup(local)).toEqual({ 'sc.opaque': 'glass' });
+  });
   it('accepts the slider endpoints and rejects invalid monitoring levels and corrupt titles', () => {
     expect(isThresholds({ warn: 10, high: 75, crit: 100 })).toBe(true);
     for (const value of [null, 0, [], { warn: 1, high: 2, crit: 3 }, { warn: 50, high: 50, crit: 90 },

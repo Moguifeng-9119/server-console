@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {PassThrough} from 'node:stream';
+import {EventEmitter} from 'node:events';
 import {ForwardingManager} from '../electron/forwardings.cjs';
 
 const listen = (server) => new Promise((resolve, reject) => {server.once('error', reject);server.listen(0, '127.0.0.1', () => resolve(server.address().port));});
@@ -31,6 +32,111 @@ async function openAndEcho(port,sockets) {
   socket.write('forwarding fixture');expect((await result).toString()).toBe('forwarding fixture');return socket;
 }
 describe('forwarding lifecycle',()=>{
+  it('restores a manual stop after restart and persists a later explicit start', async () => fixture(async ({manager,remotePort,localPort}) => {
+    const id = await manager.upsert({serverId:'fixture',localPort,remotePort,enabled:true});
+    await manager.stop(id);
+    const restored = new ForwardingManager({dataDir:manager.dataDir,getConn:manager.getConn});
+    try {
+      await restored.startAll();
+      expect(restored.list()[0]).toMatchObject({id,enabled:false,status:'stopped'});
+      expect(restored.servers.size).toBe(0);
+      await restored.start(restored.list()[0]);
+      expect(restored.list()[0]).toMatchObject({id,enabled:true,status:'listening'});
+      expect(JSON.parse(fs.readFileSync(path.join(manager.dataDir,'forwardings.json'),'utf8'))[0].enabled).toBe(true);
+    } finally { await restored.stop(id); }
+  }));
+  it('keeps failed starts visible, rejects duplicate rules and never rounds a fractional port', async () => fixture(async ({manager,remotePort,localPort}) => {
+    const rule = {serverId:'fixture',localPort,remotePort,enabled:true};
+    await expect(manager.upsert({...rule,localPort:1.5})).rejects.toThrow();
+    await expect(manager.upsert({...rule,remotePort:3.2})).rejects.toThrow();
+    await expect(manager.upsert({...rule,remoteHost:'bad\nhost'})).rejects.toThrow();
+    expect(manager.list()).toEqual([]);
+    manager.getConn = async () => { throw new Error('fixture offline'); };
+    await expect(manager.upsert(rule)).rejects.toThrow('fixture offline');
+    expect(manager.list()).toMatchObject([{status:'error',error:'fixture offline',enabled:false}]);
+    await expect(manager.upsert(rule)).rejects.toThrow();
+    expect(manager.list()).toHaveLength(1);
+  }));
+  it('does not enable a new rule if the local port is already occupied', async () => fixture(async ({manager,remotePort}) => {
+    await expect(manager.upsert({serverId:'fixture',localPort:remotePort,remotePort,enabled:true})).rejects.toMatchObject({code:'EADDRINUSE'});
+    expect(manager.list()).toMatchObject([{status:'error',enabled:false}]);
+    expect(manager.servers.size).toBe(0);
+    const restored = new ForwardingManager({dataDir:manager.dataDir,getConn:manager.getConn});
+    await restored.startAll();
+    expect(restored.list()).toMatchObject([{status:'stopped',enabled:false}]);
+  }));
+  it('allows stopping automatic retries after a failed restore', async () => fixture(async ({manager,localPort,remotePort}) => {
+    const id = await manager.upsert({serverId:'fixture',localPort,remotePort,enabled:true});
+    const restored = new ForwardingManager({dataDir:manager.dataDir,getConn:async()=>{throw new Error('offline');}});
+    await restored.startAll();
+    expect(restored.list()).toMatchObject([{status:'error',enabled:true,error:'offline'}]);
+    await restored.stop(id);
+    const next = new ForwardingManager({dataDir:manager.dataDir,getConn:manager.getConn});
+    await next.startAll();
+    expect(next.list()).toMatchObject([{status:'stopped',enabled:false}]);
+  }));
+  it('shares one close listener across tunnels on the same SSH client', async () => fixture(async ({manager,remotePort,localPort}) => {
+    const conn = await manager.getConn();
+    conn.client = Object.assign(new EventEmitter(),conn.client);
+    manager.getConn = async () => conn;
+    await manager.upsert({serverId:'fixture',remotePort,localPort,enabled:true});
+    const spare = net.createServer();
+    const other = await listen(spare);
+    await new Promise(resolve=>spare.close(resolve));
+    await manager.upsert({serverId:'fixture',remotePort,localPort:other,enabled:true});
+    expect(conn.client.listenerCount('close')).toBe(1);
+    const closed = [...manager.servers.values()].map(server => new Promise(resolve=>server.once('close',resolve)));
+    conn.client.emit('close');
+    await Promise.all(closed);
+    expect(manager.list().map(rule=>rule.status)).toEqual(['error','error']);
+    expect(manager.servers.size).toBe(0);
+    expect(conn.client.listenerCount('close')).toBe(0);
+  }));
+  it('releases local clients when SSH drops and detaches stale close handlers on restart', async () => fixture(async ({manager,remotePort,localPort,sockets}) => {
+    const connect = manager.getConn;
+    const clients = [];
+    manager.getConn = async () => {
+      const conn = await connect();
+      conn.client = Object.assign(new EventEmitter(),conn.client);clients.push(conn.client);return conn;
+    };
+    const id=await manager.upsert({serverId:'fixture',localPort,remotePort,enabled:true});
+    await manager.start(manager.list()[0]);
+    expect(clients[0].listenerCount('close')).toBe(0);
+    const socket=await openAndEcho(localPort,sockets);
+    const closed=new Promise(resolve=>socket.once('close',resolve));
+    clients[0].emit('close');
+    expect(manager.list()[0].status).toBe('listening');
+    clients[1].emit('close');await closed;
+    expect(manager.servers.has(id)).toBe(false);
+    expect(manager.list()[0].status).toBe('error');
+    await manager.stop(id);
+    expect(manager.list()[0]).toMatchObject({status:'stopped',enabled:false,error:''});
+  }), 5000);
+  it('protects damaged and newer rule files before editing', async () => fixture(async ({manager,localPort,remotePort}) => {
+    const file=path.join(manager.dataDir,'forwardings.json');
+    const raw=Buffer.from('{"hidden":"broken');
+    fs.writeFileSync(file,raw);
+    const broken=new ForwardingManager({dataDir:manager.dataDir,getConn:manager.getConn});
+    expect(broken.list()).toEqual([]);
+    const rule={serverId:'fixture',localPort,remotePort,enabled:false};
+    await broken.upsert(rule);
+    expect(fs.readFileSync(path.join(manager.dataDir,broken.stateFile.warning.backup))).toEqual(raw);
+    const newer='{"version":4,"rules":[]}';
+    fs.writeFileSync(file,newer);
+    const locked=new ForwardingManager({dataDir:manager.dataDir,getConn:manager.getConn});
+    await expect(locked.upsert(rule)).rejects.toThrow(/read-only/);
+    expect(fs.readFileSync(file,'utf8')).toBe(newer);
+  }));
+  it('closes a listener and reports the error when a stop cannot be saved', async () => fixture(async ({manager,localPort,remotePort}) => {
+    const id=await manager.upsert({serverId:'fixture',localPort,remotePort,enabled:true});
+    const write=manager.stateFile.write;
+    try {
+      manager.stateFile.write=()=>{throw new Error('disk full');};
+      await expect(manager.stop(id)).rejects.toThrow('disk full');
+      expect(manager.servers.has(id)).toBe(false);
+      expect(manager.list()[0]).toMatchObject({enabled:true,status:'error',error:'disk full'});
+    } finally { manager.stateFile.write=write;await manager.stop(id); }
+  }));
   it.each(['stop','disable','remove'])('cancels pending connection setup when requested to %s',async(action)=>fixture(async({manager,remotePort,localPort})=>{
     let release, entered;
     const gate=new Promise(resolve=>{release=resolve;}), ready=new Promise(resolve=>{entered=resolve;});

@@ -17,7 +17,9 @@
 
 </details>
 
-## Nouveautés de 0.22.0
+## Nouveautés de 0.22.1
+
+- Dans [Paramètres → Apparence](assets/screenshots/settings-en.png), choisissez le thème clair et « Verre » sans modifier la transparence de Windows. Les tunnels arrêtés restent désactivés au redémarrage. La liste des commandes rapides se met à jour dès l’enregistrement.
 
 - Comparez les modifications YAML, JSON et Python dans l’[éditeur distant](assets/screenshots/editor.png). Recherchez par blocs dans les grands journaux et ordonnez les tâches dans [votre file](assets/screenshots/queue.png). Prévisualisez les scripts Slurm, soumettez et suivez les tâches, puis confirmez l’annulation de vos propres tâches individuelles.
 
@@ -43,7 +45,7 @@
 
 - Diagnostic et sauvegarde de configuration sans identifiants pour récupération et migration. Webhooks HTTPS facultatifs, désactivés par défaut. Collecteur sans interface démarré séparément pour garder l’historique bureau fermé.
 
-[Notes de version 0.22.0](docs/RELEASE-v0.22.0.md) · [Validation](docs/VALIDATION-0.22.0.md) · [Espaces de travail et outils](docs/WORKBENCH-GUIDE.md)
+[Notes de version 0.22.1](docs/RELEASE-v0.22.1.md) · [Validation](docs/VALIDATION-0.22.1.md) · [Espaces de travail et outils](docs/WORKBENCH-GUIDE.md)
 
 ## Démarrage
 
@@ -87,7 +89,7 @@ npm run test:previews
 
 Le bilan de validation détaille les essais SSH réels, les paquets de bureau et une simulation de dix serveurs, avec le matériel et les limites des essais.
 
-[Validation de cette version](docs/VALIDATION-0.22.0.md) · [Création des paquets](.github/workflows/package.yml) · [Méthode de mesure des performances](docs/BENCHMARKS.md)
+[Validation de cette version](docs/VALIDATION-0.22.1.md) · [Création des paquets](.github/workflows/package.yml) · [Méthode de mesure des performances](docs/BENCHMARKS.md)
 
 ## Langues et guides
 

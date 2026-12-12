@@ -351,9 +351,9 @@ async function main() {
       await page.waitForSelector('.nav-toggle');
       assert.deepEqual(await page.evaluate((id) => {
         const root = document.documentElement;
-        return [root.lang, root.dataset.density, root.dataset.theme, root.dataset.opaque, document.querySelector('.sidebar').hidden,
+        return [root.lang, root.dataset.density, root.dataset.theme, root.dataset.material, document.querySelector('.sidebar').hidden,
           localStorage.getItem('sc.tempAlert'), localStorage.getItem('sc.pendingImport.' + id)];
-      }, operationId), ['fr', 'compact', 'light', 'true', true, '91', null]);
+      }, operationId), ['fr', 'compact', 'light', 'solid', true, '91', null]);
       await page.waitForFunction(async () => (await window.api.getAppSettings()).language === 'fr');
       return { firstLaunch: true, nativeAndRendererLanguage: 'fr', preferencesApplied: true, pendingRemoved: true };
     });

@@ -32,7 +32,18 @@ async function settings(page, locale, label, narrow) {
   await checkBounds(page, '.settings-drawer h3 button', label);
   for (const section of ['appearance', 'monitoring', 'security', 'workflow', 'activity', 'mobile', 'updates']) {
     await page.locator('#settings-tab-' + section).click();
-    await checkOverflow(page, '.settings-drawer,.settings-pane,.settings-pane .seg,.settings-tabs,.settings-tabs button', label + ' settings ' + section);
+    if (section === 'workflow' && await page.evaluate(() => !!window.__fixture)) {
+      await page.evaluate(() => window.__fixture.callbacks.onForwardingsChanged([{
+        id: 'forward', localPort: 22222, remotePort: 8080, serverId: 'fake1', remoteHost: 'simulated-host-'.repeat(10) + '.invalid',
+        status: 'error', enabled: true, error: 'SSH · ' + 'offline'.repeat(20),
+      }]));
+      const editor = page.locator('.snippet-editor');
+      await editor.getByRole('button', { name: locale.settings.addSnippet, exact: true }).click();
+      await page.locator('.forward-error').first().waitFor();
+      await checkOverflow(page, '.snippet-fields,.workflow-actions,.forward-row,.forward-form,.forward-target,.forward-error', label + ' workflow rows');
+      await editor.locator('.snippet-fields button').click();
+    }
+    await checkOverflow(page, '.settings-drawer,.settings-pane,.settings-pane .seg,.material-picker,.material-picker span,#material-hint,.settings-tabs,.settings-tabs button', label + ' settings ' + section);
   }
   await page.locator('.settings-drawer h3').getByRole('button', { name: locale.settings.close, exact: true }).click();
   assert.equal(await page.locator('.settings-drawer').count(), 0, 'Settings close button must be clickable');

@@ -81,6 +81,7 @@ async function capture(browser, url) {
     page = await createPage(browser, url, 'zh-CN');
     await shoot(page, 'overview');
     await page.locator('.sidebar-foot button').last().click();
+    assert(await page.locator('.material-picker input[value=glass]').isChecked());
     await shoot(page, 'settings');
     await page.keyboard.press('Escape');
     await page.locator('.resource-footer button').first().click();
@@ -150,6 +151,7 @@ async function capture(browser, url) {
     await shoot(page, 'reproducibility', 1700);
     await page.locator('.home-view-switch button').first().click();
     await openSheet(page, page.locator('.sidebar-foot button').last(), '.settings-scroll');
+    assert(await page.locator('.material-picker input[value=glass]').isChecked());
     await shoot(page, 'settings-en', 1600);
     await page.keyboard.press('Escape');
     await page.locator('.alert-entry').click();

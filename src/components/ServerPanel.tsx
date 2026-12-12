@@ -275,7 +275,7 @@ export const ServerPanel = memo(function ServerPanel({
   focusGpuIndex?: number;
 }) {
   const live = useLiveServer(base)!;
-  const { kill, restartService, demo, refreshMs } = useStoreControls();
+  const { kill, restartService, demo, refreshMs, pushToast } = useStoreControls();
   const { t } = useTranslation();
   const { server: s, system, processes: processFresh, gpu: gpuFresh } = useMemo(
     () => displaySample(live, demo, refreshMs, sampleNow), [live, demo, refreshMs, sampleNow]);
@@ -310,8 +310,19 @@ export const ServerPanel = memo(function ServerPanel({
   }, [actionable]);
 
   useEffect(() => {
-    api?.snippetsList().then(setSnippets).catch(() => {});
-  }, []);
+    if (!api) return;
+    let live = true, updated = false;
+    const off = api.onSnippetsChanged((items) => {
+      updated = true;
+      if (live) setSnippets(items);
+    });
+    void api.snippetsList().then((items) => {
+      if (live && !updated) setSnippets(items);
+    }).catch((error) => {
+      if (live && !updated) pushToast({ level: 'error', title: t('settings.snippets'), detail: String(error) });
+    });
+    return () => { live = false; off?.(); };
+  }, [pushToast, t]);
 
   const runSnippet = async (sn: { id: string; name: string; cmd: string }) => {
     if (!api) return;
@@ -359,6 +370,8 @@ export const ServerPanel = memo(function ServerPanel({
             className="mini"
             value=""
             title={t('server.quickCommands')}
+            aria-label={t('server.quickCommands')}
+            disabled={!!snipOut?.running}
             onChange={(e) => {
               const sn = snippets.find((x) => x.id === e.target.value);
               if (sn) runSnippet(sn);

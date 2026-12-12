@@ -40,7 +40,7 @@ function inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings, qu
   if (data?.logs.some((log) => log.serverId === id && log.enabled !== false)) return true;
   if (devsync?.pairs.some((p) => p.serverId === id && p.enabled)) return true;
   if (syncPlanner?.runs.some((r) => r.serverId === id && ['copying', 'deleting'].includes(r.status))) return true;
-  if (forwardings?.list().some((f) => f.serverId === id && f.enabled)) return true;
+  if (forwardings?.list().some((f) => f.serverId === id && (f.enabled || f.status === 'starting' || f.status === 'listening'))) return true;
   if (workbench?.queue?.hasLive(id) || workbench?.slurm?.hasLive(id) || queue?.hasLive(id) || sources?.has(id)) return true;
   for (const task of transfers?.tasks.values() || []) {
     if ((task.serverId === id || task.peerId === id) && (task._cleaning || ['running', 'queued', 'paused'].includes(task.status))) return true;

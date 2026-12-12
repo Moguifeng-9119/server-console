@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.1 — 2026-12-12
+
+- Choose System, Glass or Solid panels in Settings → Appearance. Keep high contrast opaque and preserve the previous transparency setting on upgrade.
+- Save a manual stop for SSH forwarding, show failed restores and close local clients when the SSH connection ends. Only enable new rules after the local port binds.
+- Protect quick commands against slow loading and incomplete saves. Refresh the active server's list immediately after a change.
+- Improve narrow settings forms, keyboard access, translated labels and the light walkthrough.
+
 ## 0.22.0 — 2026-12-12
 
 - Open remote text in an on-demand editor with syntax highlighting, find and replace, a side-by-side diff and conflict checks before saving.

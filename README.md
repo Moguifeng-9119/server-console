@@ -17,7 +17,9 @@
 
 </details>
 
-## What changes in 0.22.0
+## What changes in 0.22.1
+
+- Choose **Light** and **Glass** in [Settings → Appearance](assets/screenshots/settings-en.png) without changing Windows transparency settings. Stopped tunnels stay off after restart. Saving quick commands updates the current server immediately.
 
 - Review YAML, JSON and Python changes in the [remote editor](assets/screenshots/editor.png), search large logs in chunks and order tasks in a [personal queue](assets/screenshots/queue.png). Preview Slurm scripts, submit jobs, follow their status and confirm cancellation of your own individual jobs.
 
@@ -43,7 +45,7 @@
 
 - Diagnostics and credential-free configuration backups help recovery and migration. HTTPS webhooks are optional and disabled by default. A separately started headless collector can retain history while the desktop is closed.
 
-[0.22.0 release notes](docs/RELEASE-v0.22.0.md) · [Validation](docs/VALIDATION-0.22.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.22.1 release notes](docs/RELEASE-v0.22.1.md) · [Validation](docs/VALIDATION-0.22.1.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Get started
 
@@ -87,7 +89,7 @@ npm run test:previews
 
 The validation ledger covers real SSH checks, packaged desktop tests and a ten-host simulation. It lists the exact scope and hardware.
 
-[Current validation ledger](docs/VALIDATION-0.22.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.22.1.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Languages and guides
 

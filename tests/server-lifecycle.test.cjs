@@ -34,5 +34,6 @@ describe('Server editing and SSH sessions', () => {
     expect(inUse('a', { workbench })).toBe(true);
     expect(inUse('a', { devsync: { pairs: [{ serverId: 'a', enabled: true }] } })).toBe(true);
     expect(inUse('a', { forwardings: { list: () => [{ serverId: 'a', enabled: false }] } })).toBe(false);
+    expect(inUse('a', { forwardings: { list: () => [{ serverId: 'a', status: 'starting', enabled: false }] } })).toBe(true);
   });
 });

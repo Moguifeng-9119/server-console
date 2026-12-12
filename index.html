@@ -12,7 +12,6 @@
         var t = localStorage.getItem('sc.theme.user');
         var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        document.documentElement.dataset.opaque = String(localStorage.getItem('sc.opaque') === '1');
         var d = localStorage.getItem('sc.density.user');
         document.documentElement.dataset.density = d === 'comfy' || d === 'compact' ? d : 'default';
       } catch (e) {}

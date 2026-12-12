@@ -62,8 +62,8 @@ async function main() {
         const committed = scenario.importStatus === 'committed';
         assert.deepEqual(await page.evaluate(() => {
           const root = document.documentElement;
-          return [root.dataset.theme, root.dataset.density, root.dataset.opaque, document.querySelector('.sidebar').hidden];
-        }), committed ? ['dark', 'compact', 'true', true] : ['light', 'default', 'false', false]);
+          return [root.dataset.theme, root.dataset.density, root.dataset.material, document.querySelector('.sidebar').hidden];
+        }), committed ? ['dark', 'compact', 'solid', true] : ['light', 'default', 'system', false]);
         assert.equal(await page.evaluate(() => !!localStorage.getItem('sc.pendingImport.recover')), scenario.importStatus === 'missing');
         if (committed) {
           assert.deepEqual(await page.evaluate(() => window.__languageCalls), ['fr']);

@@ -1,6 +1,7 @@
 // All machines, training histories and file names here are fictional.
 function installProductFixture(language) {
   localStorage.setItem('sc.refreshMs', '10000');
+  localStorage.setItem('sc.opaque', 'glass');
   const zh = language.startsWith('zh'), MiB = 1024 ** 2;
   const now = Date.now();
   const configs = ['Atlas', 'Orion', 'Luna', 'Studio'].map((name, i) => ({

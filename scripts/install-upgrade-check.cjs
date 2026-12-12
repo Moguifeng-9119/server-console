@@ -11,7 +11,7 @@ const { pipeline } = require('node:stream/promises');
 const { _electron } = require('playwright-core');
 const run = promisify(execFile);
 const root = path.resolve(__dirname, '..');
-const previous = { version: '0.21.0', sha256: 'd22699d336eabed866d6eca6f92c804578050ee588226869693209a2b5815970' };
+const previous = { version: '0.22.0', sha256: '80e3e4ccf059f2623846608773348daf1145cd1bc99e7d07ddcd6a43c0e0df88' };
 async function hash(file) {
   const digest = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
@@ -78,7 +78,7 @@ async function checkInstallUpgrade() {
     };
     await install(previousInstaller); let running = await launch(); application = running.app;
     assert.equal(await application.evaluate(({ app }) => app.getVersion()), receipt.previous);
-    await running.page.evaluate(async () => { localStorage.setItem('sc.lang', 'zh-CN'); await window.api.setAppSettings({ closeAction: 'exit' }); await window.api.setAppLanguage('zh-CN'); });
+    await running.page.evaluate(async () => { localStorage.setItem('sc.lang', 'zh-CN'); localStorage.setItem('sc.opaque', '1'); await window.api.setAppSettings({ closeAction: 'exit' }); await window.api.setAppLanguage('zh-CN'); });
     await application.close(); application = null;
     await waitForExit(executablePath);
     fs.mkdirSync(userData, { recursive: true });
@@ -89,6 +89,9 @@ async function checkInstallUpgrade() {
     running = await launch(); application = running.app;
     assert.equal(await application.evaluate(({ app }) => app.getVersion()), receipt.version);
     const restored = await running.page.evaluate(() => window.api.getAppSettings()); assert.equal(restored.language, 'zh-CN'); assert.equal(restored.closeAction, 'exit');
+    await running.page.waitForSelector('.sidebar-foot');
+    assert.equal(await running.page.evaluate(() => document.documentElement.dataset.material), 'solid');
+    receipt.checks.push('Upgrade respects the previous Reduce transparency setting');
     await running.page.evaluate(() => window.api.setAppLanguage('fr'));
     const persisted = JSON.parse(fs.readFileSync(path.join(userData, 'appsettings.json'), 'utf8'));
     assert.equal(persisted.language, 'fr'); assert.equal(persisted.updateAutoInstall, false); assert.deepEqual(persisted.statusPage, original.statusPage); assert.deepEqual(persisted.migrationMarker, original.migrationMarker);

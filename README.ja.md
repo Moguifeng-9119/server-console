@@ -17,7 +17,9 @@
 
 </details>
 
-## 0.22.0 の更新
+## 0.22.1 の更新
+
+- [設定 → 外観](assets/screenshots/settings-en.png)でライトテーマと「ガラス」を選べます。Windows の透明効果の設定はそのままで使えます。停止したポート転送は再起動後も停止したままです。クイックコマンドを保存するとサーバー画面にすぐ反映されます。
 
 - [リモートエディター](assets/screenshots/editor.png)で YAML、JSON、Python の変更を比較し、大きなログを分割検索できます。[個人キュー](assets/screenshots/queue.png)で実行順を調整できます。Slurm スクリプトのプレビュー、送信、状態確認、自分の単一ジョブの取り消しに対応します。
 
@@ -43,7 +45,7 @@
 
 - 診断と認証情報を含まない設定バックアップで移行を支援。HTTPS Webhook は初期無効。別途起動するヘッドレス収集器はデスクトップ終了後も履歴を保存します。
 
-[0.22.0 リリースノート](docs/RELEASE-v0.22.0.md) · [検証結果](docs/VALIDATION-0.22.0.md) · [ワークスペースとツール](docs/WORKBENCH-GUIDE.md)
+[0.22.1 リリースノート](docs/RELEASE-v0.22.1.md) · [検証結果](docs/VALIDATION-0.22.1.md) · [ワークスペースとツール](docs/WORKBENCH-GUIDE.md)
 
 ## はじめに
 
@@ -87,7 +89,7 @@ npm run test:previews
 
 検証記録には実機 SSH、デスクトップパッケージ、模擬ホスト 10 台のテスト結果、使用機材、検証範囲を掲載しています。
 
-[現行版の検証記録](docs/VALIDATION-0.22.0.md) · [パッケージ作成](.github/workflows/package.yml) · [ベンチマーク手順](docs/BENCHMARKS.md)
+[現行版の検証記録](docs/VALIDATION-0.22.1.md) · [パッケージ作成](.github/workflows/package.yml) · [ベンチマーク手順](docs/BENCHMARKS.md)
 
 ## 言語とガイド
 

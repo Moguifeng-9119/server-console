@@ -1,4 +1,4 @@
-import { alertTemperature, drawerMax, drawerMin, drawerWidths, historyRanges, inRange, isSessionNames, isThresholds, refreshIntervals, sidebarLimits, splitLimits } from './preferences';
+import { alertTemperature, drawerMax, drawerMin, drawerWidths, historyRanges, inRange, isSessionNames, isThresholds, panelChoices, refreshIntervals, sidebarLimits, splitLimits } from './preferences';
 
 // Only presentation preferences belong in a configuration backup. Session output,
 // commands, authentication and arbitrary storage keys are deliberately excluded.
@@ -12,7 +12,7 @@ const preferenceValidators: Record<string, (value: string) => boolean> = {
   'sc.refreshMs': (v) => refreshIntervals.some((interval) => String(interval) === v),
   'sc.thresholds': (v) => isThresholds(JSON.parse(v)),
   'sc.tempAlert': (v) => numeric(v, alertTemperature),
-  'sc.opaque': toggle,
+  'sc.opaque': (value) => Object.values(panelChoices).some((v) => v === value),
   'sc.navHidden': toggle,
   'sc.sidebar.w': (v) => numeric(v, sidebarLimits),
   'sc.fm.split': (v) => numeric(v, splitLimits),

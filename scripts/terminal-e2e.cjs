@@ -221,10 +221,29 @@ async function main() {
     const tunnelClosed = new Promise((resolve) => tunnel.once('close', resolve));
     const stopped = await within(page.evaluate((id) => window.api.forwardingsStop(id), forwardingId), 'Stopping active forwarding hung');
     assert(stopped.ok, stopped.error); await within(tunnelClosed, 'Active tunnel did not close');
+    assert.equal(stopped.data, true);
+    const inactive = (await page.evaluate(() => window.api.forwardingsList())).find((rule) => rule.id === forwardingId);
+    assert.equal(inactive.status, 'stopped'); assert.equal(inactive.enabled, false);
     const removed = await page.evaluate((id) => window.api.forwardingsRemove(id), forwardingId);
     assert(removed.ok, removed.error);
     assert(!(await page.evaluate(() => window.api.forwardingsList())).some((rule) => rule.id === forwardingId));
     pass('stop closes active forwarding and remove clears the rule');
+    const snippets = [{ id: 'fixture-command', name: 'Fixture', cmd: 'echo fixture' }];
+    const saved = await within(page.evaluate(async (items) => {
+      let notify;
+      const changed = new Promise((resolve) => { notify = resolve; });
+      const unsubscribe = window.api.onSnippetsChanged(notify);
+      try {
+        await window.api.snippetsSet(items);
+        return await changed;
+      } finally { unsubscribe(); }
+    }, snippets), 'No saved command event');
+    assert.deepEqual(saved, snippets);
+    await assert.rejects(page.evaluate(() => window.api.snippetsSet([{ id: 'oops', name: ' ', cmd: 'echo invalid' }])));
+    assert.deepEqual(await page.evaluate(() => window.api.snippetsList()), snippets);
+    await page.evaluate(() => window.api.snippetsSet([]));
+    assert.deepEqual(await page.evaluate(() => window.api.snippetsList()), []);
+    pass('command snippets publish committed changes, reject incomplete rows and allow explicit clearing');
     // Main-process collection persists independently of renderer timers.
     await page.clock.pauseAt(new Date(Date.now() + 1000));
     const history = {'native-fixture': [{at: Date.now() - 10000, value: 42}, {at: Date.now() - 5000, value: 42}, {at: Date.now(), value: null}]};

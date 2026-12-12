@@ -1199,8 +1199,8 @@ table.proc tbody tr.sel {
   flex: 1;
 }
 .btn.mini.warn {
-  color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 .td-settings-line {
   display: flex;
@@ -1335,7 +1335,7 @@ table.proc tbody tr.sel {
 }
 .td-badge.wait {
   color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  background: var(--bg-elev2);
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -1536,7 +1536,7 @@ table.proc tbody tr.sel {
   overflow: auto;
 }
 .td-err {
-  background: color-mix(in srgb, var(--crit) 10%, transparent);
+  background: var(--bg-elev2);
   color: var(--crit);
   border-radius: var(--r-md);
   padding: 8px 10px;

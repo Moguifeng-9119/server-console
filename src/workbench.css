@@ -8,7 +8,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .workbench-heading h1 { font-size: clamp(23px, 2vw, 30px); line-height: 1.4; margin: 7px 0; letter-spacing: -.4px; }
 .workbench-heading p { margin: 0; color: var(--text-dim); font-size: 13px; }
 .mode-badge { border: 1px solid var(--border); border-radius: 20px; padding: 6px 12px; font-size: 11px; white-space: nowrap; color: var(--text-dim); }
-.mode-badge.demo { background: color-mix(in srgb, var(--warn) 9%, var(--bg-elev)); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, var(--border)); }
+.mode-badge.demo { background: var(--bg-elev2); }
 .fleet-summary { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elev); margin-bottom: 18px; }
 .summary-cell { display: flex; gap: 13px; align-items: center; padding: 16px 20px; border-right: 1px solid var(--border); color: var(--accent); }
 .summary-cell:last-child { border: 0; }

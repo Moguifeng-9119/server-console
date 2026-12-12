@@ -17,7 +17,9 @@
 
 </details>
 
-## 0.22.0 변경 사항
+## 0.22.1 변경 사항
+
+- [설정 → 외관](assets/screenshots/settings-en.png)에서 밝은 테마와 ‘유리’를 선택하면 Windows 투명도 설정을 바꿀 필요가 없습니다. 중지한 포트 전달은 다시 시작해도 꺼져 있습니다. 빠른 명령을 저장하면 서버 화면에 바로 반영됩니다.
 
 - [원격 편집기](assets/screenshots/editor.png)에서 YAML, JSON, Python 변경 사항을 비교하고 대용량 로그를 블록 단위로 검색하세요. [개인 대기열](assets/screenshots/queue.png)에서 순서를 바꾸고 Slurm 스크립트 미리 보기, 제출, 상태 확인 및 본인의 단일 작업 취소를 할 수 있습니다.
 
@@ -43,7 +45,7 @@
 
 - 진단과 자격 증명 없는 설정 백업으로 복구·이전을 돕습니다. HTTPS Webhook은 기본 비활성입니다. 별도 실행하는 헤드리스 수집기는 데스크톱 종료 후에도 기록을 저장합니다.
 
-[0.22.0 릴리스 노트](docs/RELEASE-v0.22.0.md) · [검증 결과](docs/VALIDATION-0.22.0.md) · [작업 공간 및 도구](docs/WORKBENCH-GUIDE.md)
+[0.22.1 릴리스 노트](docs/RELEASE-v0.22.1.md) · [검증 결과](docs/VALIDATION-0.22.1.md) · [작업 공간 및 도구](docs/WORKBENCH-GUIDE.md)
 
 ## 시작하기
 
@@ -87,7 +89,7 @@ npm run test:previews
 
 검증 기록에는 실제 SSH 연결, 데스크톱 패키지 및 모의 호스트 10대의 테스트 결과와 장비 및 검증 범위가 나와 있습니다.
 
-[현재 버전 검증 기록](docs/VALIDATION-0.22.0.md) · [패키징 절차](.github/workflows/package.yml) · [성능 측정 방법](docs/BENCHMARKS.md)
+[현재 버전 검증 기록](docs/VALIDATION-0.22.1.md) · [패키징 절차](.github/workflows/package.yml) · [성능 측정 방법](docs/BENCHMARKS.md)
 
 ## 언어와 가이드
 

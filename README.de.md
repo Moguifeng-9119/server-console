@@ -17,7 +17,9 @@
 
 </details>
 
-## Neu in 0.22.0
+## Neu in 0.22.1
+
+- Wähle in [Einstellungen → Darstellung](assets/screenshots/settings-en.png) das helle Design und „Glas“, ohne die Windows-Einstellungen zu ändern. Gestoppte Tunnel bleiben nach einem Neustart aus. Gespeicherte Kurzbefehle erscheinen sofort auf der Serverseite.
 
 - Im [Remote-Editor](assets/screenshots/editor.png) Änderungen an YAML, JSON und Python vergleichen. Große Logs abschnittsweise durchsuchen und Aufgaben in der [eigenen Warteschlange](assets/screenshots/queue.png) sortieren. Slurm-Skripte prüfen, Jobs einreichen, verfolgen und eigene Einzeljobs nach Bestätigung abbrechen.
 
@@ -43,7 +45,7 @@
 
 - Diagnose und Konfigurationssicherung ohne Zugangsdaten helfen beim Umzug. HTTPS-Webhooks sind optional und zunächst aus. Ein separat gestarteter Headless-Sammler speichert Verlauf bei geschlossenem Desktop.
 
-[Versionshinweise zu 0.22.0](docs/RELEASE-v0.22.0.md) · [Prüfbericht](docs/VALIDATION-0.22.0.md) · [Arbeitsbereiche und Werkzeuge](docs/WORKBENCH-GUIDE.md)
+[Versionshinweise zu 0.22.1](docs/RELEASE-v0.22.1.md) · [Prüfbericht](docs/VALIDATION-0.22.1.md) · [Arbeitsbereiche und Werkzeuge](docs/WORKBENCH-GUIDE.md)
 
 ## Erste Schritte
 
@@ -87,7 +89,7 @@ npm run test:previews
 
 Das Prüfprotokoll dokumentiert reale SSH-Tests, Desktop-Pakete und eine Simulation mit zehn Hosts einschließlich Testumgebung und Umfang.
 
-[Aktueller Prüfbericht](docs/VALIDATION-0.22.0.md) · [Paketerstellung](.github/workflows/package.yml) · [Benchmark-Methodik](docs/BENCHMARKS.md)
+[Aktueller Prüfbericht](docs/VALIDATION-0.22.1.md) · [Paketerstellung](.github/workflows/package.yml) · [Benchmark-Methodik](docs/BENCHMARKS.md)
 
 ## Sprachen und Anleitungen
 

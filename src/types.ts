@@ -254,7 +254,7 @@ export interface ForwardingRule {
   remoteHost: string;
   remotePort: number;
   enabled: boolean;
-  status?: 'listening' | 'error' | 'stopped';
+  status?: 'starting' | 'listening' | 'error' | 'stopped';
   error?: string;
 }
 

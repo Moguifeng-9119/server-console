@@ -84,6 +84,11 @@ contextBridge.exposeInMainWorld('api', {
   // 快速命令片段
   snippetsList: () => ipcRenderer.invoke('snippets:list'),
   snippetsSet: (list) => ipcRenderer.invoke('snippets:set', list),
+  onSnippetsChanged: (cb) => {
+    const h = (_e, list) => cb(list);
+    ipcRenderer.on('snippets:changed', h);
+    return () => ipcRenderer.removeListener('snippets:changed', h);
+  },
 
   // 告警 Webhook
   webhookGet: () => ipcRenderer.invoke('webhook:get'),

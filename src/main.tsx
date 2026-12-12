@@ -7,7 +7,7 @@ import '@xterm/xterm/css/xterm.css';
 import { initializeLanguage } from './i18n';
 import { api } from './api';
 import { recoverPresentationImports, type ImportReceipt } from './telemetry/config-backup';
-import { readPreference } from './telemetry/preferences';
+import { applyPanelMaterial, panelMaterial, readPreference } from './telemetry/preferences';
 import './styles.css';
 import './workbench.css';
 import './window-layout.css';
@@ -26,8 +26,8 @@ async function start() {
         return result.data;
       });
     } catch { recoveryWarning = true; }
-    document.documentElement.dataset.opaque = String(readPreference('sc.opaque') === '1');
   }
+  applyPanelMaterial(panelMaterial(readPreference('sc.opaque')));
   await initializeLanguage();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

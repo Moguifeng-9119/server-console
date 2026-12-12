@@ -17,7 +17,9 @@
 
 </details>
 
-## 0.22.0 更新
+## 0.22.1 更新
+
+- 在[設定 → 外觀](assets/screenshots/settings.png)中選取「淺色」主題及「玻璃」面板效果，無須變更 Windows 的透明設定。手動停止的連接埠轉送會在重新啟動後維持關閉。儲存快捷命令後，伺服器頁面會立即更新。
 
 - 用[遠端編輯器](assets/screenshots/editor.png)修改 YAML、JSON 和 Python，儲存前並排核對差異。大型日誌可分段搜尋。[個人佇列](assets/screenshots/queue.png)支援排序及失敗暫停。Slurm 支援預覽指令稿、提交、追蹤和確認取消自己的單一作業。
 
@@ -43,7 +45,7 @@
 
 - 診斷與不含憑據的設定備份協助復原及遷移。HTTPS Webhook 預設關閉；另行啟動的無介面採集器可在桌面關閉後保存歷史。
 
-[0.22.0 發行說明](docs/RELEASE-v0.22.0.md) · [驗證紀錄](docs/VALIDATION-0.22.0.md) · [工作區與工具指南](docs/WORKBENCH-GUIDE.md)
+[0.22.1 發行說明](docs/RELEASE-v0.22.1.md) · [驗證紀錄](docs/VALIDATION-0.22.1.md) · [工作區與工具指南](docs/WORKBENCH-GUIDE.md)
 
 ## 開始使用
 
@@ -87,7 +89,7 @@ npm run test:previews
 
 驗證記錄列出實機 SSH、桌面安裝包與十台模擬主機的測試結果、硬體配置與未驗證項目。
 
-[目前版本驗證紀錄](docs/VALIDATION-0.22.0.md) · [封裝流程](.github/workflows/package.yml) · [效能測試方法](docs/BENCHMARKS.md)
+[目前版本驗證紀錄](docs/VALIDATION-0.22.1.md) · [封裝流程](.github/workflows/package.yml) · [效能測試方法](docs/BENCHMARKS.md)
 
 ## 語言與指南
 
