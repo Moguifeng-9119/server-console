@@ -17,6 +17,7 @@ function installRegressionFixture() {
       case 'system': return { at: Date.now(), platform: 'linux', filesystems: [{ mount: '/fixture-' + id, available: 1024, percent: 10 }], inodes: [], disks: [], networks: [], capabilities: { ratesReady: true } };
       case 'envList': case 'logList': case 'workspaceList': case 'usageReport': return [];
       case 'taskList': return tasks(id);
+      case 'queueSnapshot': return { tasks: tasks(id), ids: [], serverId: id, revision: 0, paused: true, stopOnFailure: true };
       case 'watchList': return [{ id: 'watch-' + id, serverId: id, minFreeGiB: 40, durationSeconds: 30, enabled: true }];
       case 'ruleList': return [{ id: 'rule-' + id, serverId: id, name: 'Rule ' + id, metric: 'temperature', threshold: 85, durationSeconds: 30 }];
       case 'eventList': return [{ id: 'event-' + id, serverId: id, at: Date.now(), title: 'Event ' + id }];
@@ -86,12 +87,12 @@ async function main() {
     await page.waitForSelector('.nav-server');
     await open(); await page.getByText('/fixture-fake1', { exact: true }).waitFor(); pass('system tools render scoped storage');
     await page.getByRole('button', { name: 'Tasks', exact: true }).click(); await page.getByText('Task fake1', { exact: false }).first().waitFor();
-    await page.evaluate(() => { window.__regression.holds['taskList:fake2'] = true; });
+    await page.evaluate(() => { window.__regression.holds['queueSnapshot:fake2'] = true; });
     await page.locator('.workcenter-heading select').selectOption('fake2');
     assert.equal(await page.getByText('Task fake1', { exact: false }).count(), 0);
-    await page.waitForFunction(() => typeof window.__regression.holds['taskList:fake2'] === 'function');
+    await page.waitForFunction(() => typeof window.__regression.holds['queueSnapshot:fake2'] === 'function');
     await page.locator('.workcenter-heading select').selectOption('fake1');
-    await page.evaluate(() => window.__regression.holds['taskList:fake2']());
+    await page.evaluate(() => window.__regression.holds['queueSnapshot:fake2']());
     await page.getByText('Task fake1', { exact: false }).first().waitFor();
     assert.equal(await page.getByText('Task fake2', { exact: false }).count(), 0); pass('server change clears task lists and ignores late responses');
     await page.getByRole('button', { name: 'Reminders & rules', exact: true }).click(); await page.getByText('Rule fake1', { exact: false }).waitFor(); await page.getByText('Event fake1', { exact: true }).waitFor(); pass('reminders, rules and event list render');

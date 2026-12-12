@@ -13,6 +13,7 @@ import { TerminalWorkspace } from './components/TerminalPane';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { ServerManager } from './components/ServerManager';
 import { ImportSshConfig } from './components/ImportSshConfig';
+import { StateWarnings } from './components/StateWarnings';
 import { ConfigWatchBanner } from './components/ConfigWatchBanner';
 import { TransferDrawer } from './components/TransferDrawer';
 import { HistoryDialog } from './components/HistoryDialog';
@@ -350,6 +351,7 @@ export default function App() {
           </button>
         </header>
 
+        <StateWarnings />
         <ConfigWatchBanner />
         <div className={'content' + (view.kind === 'server' ? ' server-content tab-' + view.tab : '')}>
           {view.kind === 'parallel' ? (

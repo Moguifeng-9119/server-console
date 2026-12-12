@@ -24,6 +24,15 @@ and actual exit code. A failed status request is an unknown state, and a failed
 stop request must not be displayed as success. Process identity is checked before
 sending termination signals; PID alone cannot identify an old process safely.
 
+The personal queue runs one task at a time on each server. Add saved tasks in
+the order they should start, then start the queue. A running task can be its
+first item. Scheduled tasks use a separate timer and cannot join the queue.
+Pausing the queue leaves the current process running. A nonzero exit pauses
+the queue by default. An explicit stop also pauses it. The desktop checks the
+runner and its exit record before it launches the next task. If the desktop
+is closed, the next task waits for reconnection. When a launch is uncertain,
+check the runner before starting another copy. The queue has no GPU lock.
+
 Log monitors read appended data incrementally with bounded buffers. Rotation or
 truncation resets the offset. Use a narrowly scoped file and matching expressions
 to extract training step/epoch/loss. Bounded reading can skip an excessive backlog;
@@ -85,6 +94,22 @@ Pausing cancels pending local changes; it does not claim already-running uploads
 were canceled. Symlinks and excluded trees are skipped, and scan limits require
 choosing a smaller directory or stronger exclusions.
 
+## Remote files and log search
+
+Open a UTF-8 file up to 512 KiB from **Files**. Choose Edit for highlighting,
+find and replace. Open the diff to compare your draft with the original text.
+The editor loads on demand. Reopening the server or reloading the file can
+discard a draft, so follow the confirmation prompt. If the remote bytes have
+changed, copy your draft somewhere safe and reload before merging. A save
+writes a temporary file in the same directory, checks the target again and
+requires a safe replacement operation. The cleanup journal records the exact
+owned temporary path and server identity.
+
+Larger text files use a read-only paged viewer. Search a literal of up to 512
+UTF-8 bytes and continue in 16 MiB passes. The result list keeps the first
+250 positions and counts further matches. The snapshot ends at the file size
+observed when it was opened. Refresh to see appended data or after rotation.
+
 ## Diagnostics and Slurm
 
 Diagnostics check SSH, readable procfs and available NVIDIA/rsync/tmux/Slurm tools,
@@ -92,10 +117,19 @@ plus SFTP capability. This operation does not install packages or write remote
 test files. Diagnostic export omits credentials and redacts recognized secrets.
 Review free-text content before sharing an export.
 
-Slurm inspection is read-only: list jobs, fetch details with `scontrol`, and tail
-the scheduler-declared stdout file. A host without Slurm returns unavailable.
-The application does not submit, cancel, reserve or change scheduler jobs through
-this feature. File permissions and site policies still apply.
+List jobs, inspect details with `scontrol` or read the scheduler's stdout file.
+To run a job, fill in the directory, command, time and resource requests. Review
+the script before confirming. Each preview is valid for a single submission.
+The scheduler returns a job number when it accepts the script. Check the
+receipt for the observed queue state. Accounting may take time to catch up.
+An interrupted submission stays unconfirmed until the application can match
+its receipt with a job. Check the cluster before submitting a replacement.
+
+To cancel, choose an individual numeric job ID. Check its owner, name and
+submission time. After confirmation the application checks the identity again
+and requests cancellation for the connected account only. A request remains
+pending until the scheduler reports the result. Array and heterogeneous job
+identifiers cannot be entered for cancellation. Site policies still apply.
 
 ## Configuration backup and migration
 

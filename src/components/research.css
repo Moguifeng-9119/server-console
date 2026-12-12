@@ -24,7 +24,7 @@
 .training-chart { min-width: 0; max-width: 100%; overflow: hidden; min-height: 290px; }
 .training-chart .u-legend { color: var(--text); font-size: 11px; }
 .home-view-switch { display: flex; gap: 8px; margin-block: 12px; }
-.home-view-switch button.on { color: var(--accent); background: var(--accent-soft, var(--bg-2)); }
+.home-view-switch button.on { color: var(--accent); background: var(--accent-soft, var(--bg-elev2)); }
 @media(max-width: 1050px) { .research-layout { grid-template-columns: minmax(0,1fr); } .research-list { grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); max-height: 260px; } }
 
 .research-pane label { display: grid; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-dim); }

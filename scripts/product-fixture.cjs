@@ -47,15 +47,63 @@ function installProductFixture(language) {
   window.__productTasks = tasks;
   const items = (base, remote) => (remote ? ['checkpoints', 'configs', 'datasets', 'logs', 'src', 'encoder-v6.safetensors', 'evaluate.py', 'metrics.jsonl', 'README.md', 'requirements.txt', 'results.csv', 'train.py', 'vision.yaml']
     : ['configs', 'datasets', 'experiments', 'notebooks', 'src', 'analyze.ipynb', 'augment.py', 'environment.yml', 'labels.csv', 'README.md', 'train.py', 'validation.parquet'])
-    .map((name, i) => ({ name, path: base + '/' + name, type: name.includes('.') ? 'file' : 'dir', size: i < 5 ? 0 : name.endsWith('safetensors') ? 4180 * MiB : name.endsWith('parquet') ? 720 * MiB : 5800 * i,
+    .map((name, i) => ({ name, path: base + '/' + name, type: name.includes('.') ? 'file' : 'dir', size: i < 5 ? 0 : name === 'vision.yaml' ? new TextEncoder().encode(yaml).length : name.endsWith('safetensors') ? 4180 * MiB : name.endsWith('parquet') ? 720 * MiB : 5800 * i,
       mtime: now - 200000 * i, rights: i < 5 ? 'rwxr-xr-x' : 'rw-r--r--' }));
   const base = '/home/lab/vision';
+  const workflow = [
+    ['Train · Vision encoder', 'python train.py --config configs/vision.yaml', 'running'],
+    ['Validate · Image retrieval', 'python evaluate.py --split validation --top-k 10', 'saved'],
+    ['Export · Embedding index', 'python export.py --target embeddings/vision-v6', 'saved'],
+    ['Linear probe · Small batch', 'python train.py --config configs/probe.yaml', 'saved'],
+  ].map(([name, command, status], index) => ({
+    id: 'job-' + index, serverId: 'fake1', name, command, status, cwd: base, gpu: '0,1',
+    remoteId: !index ? 'job-live' : undefined,
+  }));
+  const yaml = [
+    '# Vision encoder · Experiment 06',
+    'experiment: vision-v6',
+    'seed: 42',
+    '',
+    'model:',
+    '  name: vit_base_patch16',
+    '  image_size: 224',
+    '  pretrained: true',
+    '',
+    'data:',
+    '  root: ./datasets/vision',
+    '  train_split: train',
+    '  eval_split: validation',
+    '  workers: 8',
+    '',
+    'trainer:',
+    '  epochs: 20',
+    '  batch_size: 32',
+    '  precision: bf16',
+    '  gradient_clip: 1.0',
+    '  warmup_steps: 500',
+    '',
+    'optimizer:',
+    '  name: adamw',
+    '  learning_rate: 0.0003',
+    '  weight_decay: 0.05',
+    '',
+    'evaluation:',
+    '  batch_size: 32',
+    '  metrics: [recall, accuracy]',
+    '  interval: 1000',
+    '',
+    'logging:',
+    '  directory: ./logs',
+    '  interval: 25',
+    '',
+  ].join('\n');
   const api = window.api;
   const overrides = {
     listServers: () => configs,
     transferList: () => tasks,
     historyLoad: () => history,
     localHome: () => 'D:/vision',
+    sftpReadText: () => ({ ok: true, data: { text: yaml, size: new TextEncoder().encode(yaml).length, truncated: false, contentHash: 'a'.repeat(64) } }),
     sftpHome: () => ({ ok: true, data: base }),
     localList: () => ({ ok: true, data: { path: 'D:/vision', entries: items('D:/vision', false) } }),
     sftpList: () => ({ ok: true, data: { path: base, entries: items(base, true) } }),
@@ -73,6 +121,9 @@ function installProductFixture(language) {
     },
     workbenchRequest: (request) => {
       let data = [];
+      if (request.operation === 'queueSnapshot') data = {
+        ids: workflow.slice(0, 3).map((task) => task.id), tasks: workflow, stopOnFailure: true, revision: 1, paused: false,
+      };
       if (request.operation === 'notificationList') data = [
         ['fake1', 'Vision encoder · ViT-B', 'Validation loss reached 0.328', 'delivered'],
         ['fake2', 'ResNet · baseline', 'Training complete · Exit code 0', 'delivered'],

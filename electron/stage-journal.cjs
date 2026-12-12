@@ -5,6 +5,13 @@ const crypto = require('node:crypto');
 
 const suffix = (id) => '.scpart-' + crypto.createHash('sha256').update(id).digest('hex').slice(0, 16);
 function validEntry(entry, owner) {
+  if (entry?.kind === 'edit') {
+    return entry.owner === owner && entry.side === 'remote' && entry.disposition === 'cleanup'
+      && typeof entry.taskId === 'string' && /^edit-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(entry.taskId)
+      && typeof entry.serverId === 'string' && typeof entry.endpoint === 'string' && entry.endpoint.length > 0
+      && typeof entry.target === 'string' && entry.target.startsWith('/') && !entry.target.includes('\0')
+      && entry.path === entry.target + '.sc-' + entry.taskId && !entry.recovery;
+  }
   return entry && entry.owner === owner && typeof entry.taskId === 'string'
     && ['local', 'remote'].includes(entry.side) && typeof entry.path === 'string'
     && entry.path.endsWith(suffix(entry.taskId))
@@ -70,6 +77,13 @@ class StageJournal {
       if (current?.disposition === 'cleanup') throw new Error('Staging cleanup is pending; create a new transfer');
       entries.set(key, { ...entry, at: current?.at || entry.at });
     });
+  }
+
+  registerEdit({ taskId, serverId, endpoint, target, path }) {
+    const entry = { owner: this.owner, kind: 'edit', taskId, side: 'remote', serverId, endpoint,
+      path, target, disposition: 'cleanup', at: Date.now() };
+    if (!validEntry(entry, this.owner)) return Promise.reject(new Error('Invalid editor staging path'));
+    return this.mutate((entries) => entries.set(this.key(entry), entry)).then(() => entry);
   }
 
   markCleanup(taskId) {

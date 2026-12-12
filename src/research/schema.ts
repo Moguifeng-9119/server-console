@@ -26,3 +26,23 @@ export const collectorSchema = z.object({
   token: z.string().regex(/^[!-~]{32,512}$/),
 });
 export type CollectorConfig = z.infer<typeof collectorSchema>;
+
+const jobDirectory = z.string().min(1).max(4096).refine((value) =>
+  (value === '~' || value.startsWith('/')) && !/[\0\r\n]/.test(value));
+const jobCommand = z.string().max(65536).trim().min(1).refine((value) => !value.includes('\0'));
+export const taskFormSchema = z.object({
+  name: runInputSchema.shape.name,
+  cwd: jobDirectory,
+  gpu: runFormSchema.shape.gpu,
+  command: jobCommand,
+});
+export type TaskDraft = z.infer<typeof taskFormSchema>;
+export const slurmFormSchema = z.object({
+  name: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+  partition: z.string().trim().regex(/^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/),
+  time: z.string().regex(/^(?:\d{2,3}):[0-5]\d:[0-5]\d$/).refine((v) => /[1-9]/.test(v)),
+  gpus: z.string().regex(/^(?:0|[1-9]\d{0,2})$/),
+  cwd: jobDirectory,
+  command: jobCommand.refine((value) => !value.includes('\r') && new TextEncoder().encode(value).length <= 65536),
+});
+export type SlurmDraft = z.infer<typeof slurmFormSchema>;

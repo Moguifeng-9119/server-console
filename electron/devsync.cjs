@@ -1,11 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { StateFile, validPairs } = require('./state-file.cjs');
+const { exclusion } = require('./sync-excludes.cjs');
 
 // 保存即上传（Dev Sync）：本地目录 ↔ 远程目录配对，fs.watch 递归监听，
 // 500ms 去抖后把变更文件逐个送进传输队列（复用 transfers 的 staging 引擎，覆盖语义一致）
 class DevSyncManager {
   constructor({ storeFile, enqueue, getTask = (_id) => undefined, listTasks = () => [], getServers = () => [], now = Date.now, debounceMs = 500 }) {
     this.file = storeFile; this.enqueue = enqueue; this.getServers = getServers; this.now = now; this.debounceMs = Math.max(50, debounceMs);
+    this.stateFile = new StateFile(this.file);
     this.pairs = [];
     this.watchers = new Map(); // id -> FSWatcher
     this.pending = new Map(); // id -> Set<绝对路径>
@@ -18,10 +21,11 @@ class DevSyncManager {
     this.completionTimer.unref();
   }
   init() {
-    try { if (fs.existsSync(this.file)) this.pairs = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { this.pairs = []; }
-    this.pairs = (Array.isArray(this.pairs) ? this.pairs : []).filter((pair) => pair && typeof pair.localDir === 'string' && path.isAbsolute(pair.localDir));
+    this.pairs = this.stateFile.load(validPairs) || [];
     for (const pair of this.pairs) {
       pair.localDir = path.resolve(pair.localDir);
+      try { exclusion(pair.excludes || [], false); }
+      catch (error) { pair.enabled = false; pair.needsRescan = true; pair.lastError = error.message; }
       for (const batch of (pair.inflight || [])) if (batch.groupId && Array.isArray(batch.taskIds)) this.batches.set(batch.groupId, { ...batch, pairId: pair.id });
     }
     for (const pair of this.pairs.filter((p) => p.enabled)) this._start(pair.id);
@@ -33,26 +37,16 @@ class DevSyncManager {
       pair.status = 'error'; pair.lastError = String(error.message || error);
     }
   }
-  persist() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = this.file + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(this.pairs, null, 2));
-    fs.renameSync(temp, this.file);
+  persist(pairs = this.pairs) {
+    this.stateFile.write(pairs);
+    this.pairs = pairs;
     this.dirty = false;
   }
   list() { this.refresh(); return this.pairs.map((p) => ({ ...p })); }
   serverName(id) { return this.getServers().find((s) => s.id === id)?.name || id; }
 
-  static globToRegExp(pattern) {
-    const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0001').replace(/\*\*|\*/g, (wildcard) => wildcard === '**' ? '.*' : '[^/]*').replace(/\?/g, '[^/]').replace(new RegExp(String.fromCharCode(1), 'g'), '(?:.*/)?');
-    return new RegExp('^' + escaped + '$', 'i');
-  }
-  static excluded(relPosix, excludes) {
-    const segments = relPosix.split('/');
-    return (excludes || []).some((raw) => {
-      let re; try { re = DevSyncManager.globToRegExp(String(raw)); } catch { return false; }
-      return re.test(relPosix) || segments.some((seg) => re.test(seg));
-    });
+  static excluded(relPosix, excludes = []) {
+    return exclusion(excludes, false)(relPosix);
   }
   static remotePathFor(localDir, remoteDir, absFile) {
     const rel = path.relative(localDir, absFile).split(path.sep).join('/');
@@ -70,8 +64,8 @@ class DevSyncManager {
     if (fs.lstatSync(localDir).isSymbolicLink()) throw new Error('Local directory must not be a symbolic link');
     const remoteDir = String(pair.remoteDir || '').trim();
     if (!remoteDir.startsWith('/') || remoteDir.endsWith('/.') || /[\0\r\n]/.test(remoteDir)) throw new Error('Remote directory must be an absolute POSIX path');
-    const excludes = (Array.isArray(pair.excludes) ? pair.excludes : String(pair.excludes || '').split(/\r?\n/)).map((e) => String(e).trim()).filter(Boolean).slice(0, 16);
-    for (const e of excludes) { try { DevSyncManager.globToRegExp(e); } catch { throw new Error('Invalid exclude pattern: ' + e); } }
+    const excludes = (Array.isArray(pair.excludes) ? pair.excludes : String(pair.excludes || '').split(/\r?\n/)).map((e) => String(e).trim()).filter(Boolean);
+    exclusion(excludes, false);
     const serverId = String(pair.serverId || '');
     if (!this.getServers().some((s) => s.id === serverId)) throw new Error('Unknown server');
     return { localDir, remoteDir, excludes, serverId };
@@ -82,41 +76,41 @@ class DevSyncManager {
     const existing = this.pairs.find((p) => p.id === id);
     if (!existing && this.pairs.length >= 1000) throw new Error('Sync pair limit reached');
     const value = { ...existing, ...clean, id, enabled: pair.enabled !== false, lastSyncAt: existing?.lastSyncAt || 0, lastFiles: existing?.lastFiles || [], lastError: '', status: pair.enabled === false ? 'paused' : 'watching' };
-    const index = this.pairs.findIndex((p) => p.id === id);
-    if (index < 0) this.pairs.push(value); else this.pairs[index] = value;
-    this.persist();
+    this.persist(existing ? this.pairs.map((p) => p === existing ? value : p) : [...this.pairs, value]);
     this._stop(id);
     if (value.enabled) this._start(id);
     return { ...value };
   }
-  delete(id) { this._stop(id); this.pairs = this.pairs.filter((p) => p.id !== id); this.persist(); return true; }
+  delete(id) { this.persist(this.pairs.filter((p) => p.id !== id)); this._stop(id); return true; }
   toggle(id, enabled) {
     const pair = this.pairs.find((p) => p.id === id);
     if (!pair) throw new Error('Sync pair not found');
-    pair.enabled = !!enabled; pair.lastError = ''; pair.status = pair.enabled ? 'watching' : 'paused';
-    this.persist(); this._stop(id);
-    if (pair.enabled) this._start(id);
-    return { ...pair };
+    if (enabled) exclusion(pair.excludes || [], false);
+    if (!!enabled === pair.enabled && this.watchers.has(id) === !!enabled) return { ...pair };
+    const next = { ...pair, enabled: !!enabled, lastError: '', status: enabled ? 'watching' : 'paused' };
+    this.persist(this.pairs.map((p) => p === pair ? next : p)); this._stop(id);
+    if (next.enabled) this._start(id);
+    return { ...next };
   }
   pickOnce(id) { // 手动触发一次：把整个目录（排除规则外）重新排队
     const pair = this.pairs.find((p) => p.id === id);
     if (!pair) throw new Error('Sync pair not found');
     if (!pair.enabled || this.closed) throw new Error('Sync pair is paused');
-    const files = this._walk(pair.localDir, pair.excludes).filter((f) => !DevSyncManager.excluded(this._rel(pair, f), pair.excludes));
+    const files = this._walk(pair.localDir, pair.excludes);
     this._queue(pair, files);
     pair.needsRescan = false; pair.lastError = ''; this.persist();
     return files.length;
   }
   _rel(pair, absFile) { return path.relative(pair.localDir, absFile).split(path.sep).join('/'); }
   _walk(dir, excludes = []) {
-    const out = []; let visited = 0;
+    const out = [], skip = exclusion(excludes, false); let visited = 0;
     const visit = (d, depth = 0) => {
       if (depth > 64) throw new Error('Sync directory depth exceeds 64');
       const entries = fs.readdirSync(d, { withFileTypes: true });
       for (const e of entries) {
         if (++visited > 10000 || out.length >= 2000) throw new Error('Sync scan limit reached; narrow the directory or add exclusions');
         const full = path.join(d, e.name);
-        if (e.isSymbolicLink() || DevSyncManager.excluded(path.relative(dir, full).split(path.sep).join('/'), excludes)) continue;
+        if (e.isSymbolicLink() || skip(path.relative(dir, full).split(path.sep).join('/'))) continue;
         if (e.isDirectory()) visit(full, depth + 1); else if (e.isFile() && this._contained(dir, full)) out.push(full);
       }
     };
@@ -157,8 +151,8 @@ class DevSyncManager {
       });
       this.watchers.set(id, watcher);
     } catch (error) {
-      pair.lastError = String(error.message || error);
-      this.persist();
+      pair.lastError = String(error.message || error); pair.status = 'error'; pair.needsRescan = true;
+      try { this.persist(); } catch (failure) { this._storageError(failure); }
     }
   }
   _stop(id) {
@@ -195,11 +189,11 @@ class DevSyncManager {
     const bucket = this.pending.get(id);
     if (!pair || !pair.enabled || this.closed || !bucket || !bucket.size) return;
     this.pending.set(id, new Set());
-    const files = [], retry = [];
+    const files = [], retry = [], skip = exclusion(pair.excludes || [], false);
     let failure;
     for (const f of bucket) {
       try {
-        if (DevSyncManager.excluded(this._rel(pair, f), pair.excludes)) continue;
+        if (skip(this._rel(pair, f))) continue;
         const st = await fs.promises.stat(f);
         if (st.isFile() && this._contained(pair.localDir, f)) files.push({ abs: f, size: st.size });
       } catch (error) {

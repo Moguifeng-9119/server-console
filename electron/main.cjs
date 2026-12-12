@@ -9,6 +9,17 @@ const { StatusServer } = require('./statusserver.cjs');
 const nodeCrypto = require('node:crypto');
 
 let mainWindow = null;
+let editorBusy = false;
+function keepDraft() {
+  if (!editorBusy || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isCrashed()) return false;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show(); mainWindow.focus();
+  mainWindow.webContents.send('app:editor-blocked');
+  return true;
+}
+ipcMain.on('app:editor-busy', (event, busy) => {
+  if (event.sender === mainWindow?.webContents) editorBusy = busy === true;
+});
 let forceQuit = false; // 用户在确认框里选了强制退出后置位，绕过关窗拦截
 let tray = null;
 let closeAction = 'ask'; // ask=每次询问 | minimize=隐藏到托盘 | exit=直接退出
@@ -94,6 +105,7 @@ function createWindow() {
 
   // 渲染进程崩溃（最常见是内存压力）后自动重载，而不是停在黑屏；传输在主进程继续，重载后会重新拉取队列
   win.webContents.on('render-process-gone', (_e, details) => {
+    editorBusy = false;
     logCrash('render-process-gone', details);
     if (details && details.reason !== 'clean-exit') {
       setTimeout(() => {
@@ -114,6 +126,7 @@ function createWindow() {
       win.hide();
       return;
     }
+    if (keepDraft()) { e.preventDefault(); return; }
     if (closeAction === 'ask' && ipc.hasActiveTransfers()) {
       e.preventDefault();
       try {
@@ -127,8 +140,9 @@ function createWindow() {
   });
 
   // 外链走系统浏览器
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch((error) => logCrash('external-link', error));
     return { action: 'deny' };
   });
 
@@ -155,6 +169,7 @@ ipcMain.on('app:background-continue', () => {
   else mainWindow.minimize();
 });
 ipcMain.on('app:force-quit', () => {
+  if (keepDraft()) return;
   forceQuit = true;
   app.quit();
 });
@@ -185,6 +200,7 @@ ipcMain.handle('update:download', () => {
   return autoUpdater.downloadUpdate().then(() => true).catch((e) => { logCrash('update-download', String(e)); return false; });
 });
 ipcMain.handle('update:install', () => {
+  if (keepDraft()) return false;
   if (autoUpdater && updateStatus.downloaded) { autoUpdater.quitAndInstall(); return true; }
   return shell.openExternal('https://github.com/Moguifeng-9119/server-console/releases/latest').then(() => true);
 });
@@ -279,6 +295,7 @@ function refreshTrayMenu() {
     {
       label: lang.t('trayQuit'),
       click: () => {
+        if (keepDraft()) return;
         forceQuit = true;
         app.quit();
       },
@@ -325,7 +342,7 @@ if (!gotLock) {
     app.on('before-quit', (event) => {
       if (historyClosed) return;
       event.preventDefault();
-      if (closingHistory) return;
+      if (closingHistory || keepDraft()) return;
       closingHistory = true;
       forceQuit = true;
       const timeout = setTimeout(() => {

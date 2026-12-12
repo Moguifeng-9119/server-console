@@ -32,6 +32,13 @@ flowchart LR
 - `electron/store.cjs`, `hostkeys.cjs`: OS-encrypted/session credential policy, validated migration, host trust and atomic security preferences.
 - `src/hooks/useDialogFocus.ts`: one modal stack drives visual layers and keyboard focus. `workbench.css` shares existing theme tokens and respects reduced motion.
 
+## Research and remote work
+
+- `electron/monitoring/sources.cjs` selects the active data source per host. `ssh-http.cjs` carries authenticated collector and read-only MLflow requests through SSH.
+- `research-db.cjs` and `notification-db.cjs` live in the SQLite worker. The first keeps run summaries and sampled training points. The second records delivery attempts and uncertain acknowledgements.
+- `workbench.cjs` records launch intent before opening a runner. `task-queue.cjs` advances personal tasks only after checking their predecessors. `slurm.cjs` tracks separate scheduler receipts.
+- `text-reader.cjs` serves bounded SFTP ranges to `LogViewer.tsx` and its search worker. `CodeEditor.tsx` imports Monaco on demand. `text-editor.cjs` checks the original digest and commits a staged replacement.
+
 ## Transfer state and commit
 
 Tasks progress through queued → running → done/error/paused/canceled. Restarted running/queued tasks become paused and retain server IDs, original paths and staging manifests. Old records without execution inputs display an explicit recovery limitation.

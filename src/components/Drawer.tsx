@@ -12,7 +12,7 @@ type Props = {
   tools?: ReactNode;
 };
 
-const widths = { settings: 680, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800, source: 540 };
+const widths = { settings: 680, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800, source: 540, editor: 1040, slurm: 720, queue: 640 };
 
 export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Props) {
   const { t } = useTranslation();
@@ -51,7 +51,7 @@ export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Prop
         className={'sheet ' + panelClass + (expanded ? ' full' : '')} style={{ width: expanded ? '100%' : shownWidth }}>
         <header className={'sheet-header' + (transfer ? ' td-header' : '')}>
           <h3 id={id + '-title'}>
-            <span className="sheet-title"><Icon aria-hidden size={19} strokeWidth={1.8} />{title}</span>
+            <span className="sheet-title"><Icon aria-hidden size={19} strokeWidth={1.8} /><span title={title}>{title}</span></span>
             <span className={'sheet-buttons' + (transfer ? ' td-head-btns' : '')}>
               <button className="sheet-icon" title={expand} aria-label={expand} aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
                 {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}

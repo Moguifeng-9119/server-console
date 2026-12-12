@@ -11,6 +11,8 @@ import type {
   FileEntry,
   ForwardingRule,
   IpcResult,
+  LogChunk,
+  LogSnapshot,
   ServerConfig,
   SnapshotPayload,
   SshConfigInfo,
@@ -28,11 +30,15 @@ interface Api {
   platform: string;
   pathForFile: (file: File) => string;
   onConfirmQuit: (cb: () => void) => () => void;
+  editorBusy: (busy: boolean) => void;
+  onEditorBlocked: (callback: () => void) => () => void;
   backgroundContinue: () => void;
   forceQuit: () => void;
   setTitleBarTheme: (theme: 'light' | 'dark') => Promise<boolean>;
   notify: (title: string, body: string) => Promise<void>;
   storeInfo: () => Promise<CredentialInfo>;
+  stateWarnings: () => Promise<Array<{ file: string; locked: boolean; backup?: string }>>;
+  openStateFolder: () => Promise<IpcResult<boolean>>;
   auditList: () => Promise<AuditEntry[]>;
   auditAppend: (entry: { time: string; server: string; action: string; target: string; result: 'ok' | 'failed' }) => Promise<boolean>;
   hostKeysList: () => Promise<TrustedHost[]>;
@@ -143,6 +149,7 @@ interface Api {
   sftpDelete: (id: string, p: string) => Promise<IpcResult<boolean>>;
   sftpStat: (id: string, p: string) => Promise<IpcResult<{ size: number; type: string }>>;
   sftpReadText: (id: string, p: string, tail?: boolean) => Promise<IpcResult<{ text: string; contentHash?: string; truncated: boolean; mode: string; size?: number }>>;
+  sftpReadChunk: (id: string, p: string, offset: number, snapshot?: LogSnapshot) => Promise<IpcResult<LogChunk>>;
   sftpWriteText: (id: string, p: string, text: string, expectedHash?: string) => Promise<IpcResult<boolean | { saved: boolean; contentHash: string }>>;
   sftpReadBinary: (id: string, p: string) => Promise<IpcResult<{ data: string; mime: string; truncated: boolean; size: number }>>;
   sftpSearch: (id: string, base: string, keyword: string) => Promise<IpcResult<{ base: string; paths: string[] }>>;

@@ -29,7 +29,7 @@ function installFixture(language = 'en') {
       }
       if (key === 'sftpWriteText') {
         window.__fixture.lastWrite = args;
-        return new Promise((resolve) => { window.__fixture.finishWrite = () => resolve({ ok: true }); });
+        return new Promise((resolve) => { window.__fixture.finishWrite = (reply) => resolve(reply || { ok: true, data: { saved: true, contentHash: 'b'.repeat(64) } }); });
       }
       if (key === 'terminalOpen') { const id = 'demo-term-' + (++nextSession); sessions.push({ termId: id, serverId: args[0] }); callbacks.onTerminalSessions?.([...sessions]); return Promise.resolve({ ok: true, data: id }); }
       if (key === 'terminalClose') { const i = sessions.findIndex((s) => s.termId === args[0]); if (i >= 0) sessions.splice(i, 1); callbacks.onTerminalSessions?.([...sessions]); return Promise.resolve(true); }
@@ -37,12 +37,12 @@ function installFixture(language = 'en') {
       return Promise.resolve(key === 'listServers' ? [config, { ...config, id: 'fake2', name: 'Demo inference' }]
         : key === 'terminalList' ? sessions
         : key === 'transferList' ? tasks
-        : ['auditList', 'snippetsList', 'hostKeysList', 'forwardingsList'].includes(key) ? []
+        : ['auditList', 'snippetsList', 'hostKeysList', 'forwardingsList', 'stateWarnings'].includes(key) ? []
         : key === 'historyLoad' ? {}
         : key === 'localHome' ? '/home/demo'
         : key === 'sftpHome' ? { ok: true, data: '/home/demo' }
         : ['localList', 'sftpList'].includes(key) ? { ok: true, data: { path: '/home/demo', entries: [entry, { ...entry, name: 'datasets', type: 'dir', path: '/home/demo/datasets' }] } }
-        : key === 'sftpReadText' ? { ok: true, data: { text: 'original' } }
+        : key === 'sftpReadText' ? { ok: true, data: { text: 'original', truncated: false, contentHash: 'a'.repeat(64) } }
         : key === 'storeInfo' ? { mode: 'session', backend: 'fixture' }
         : key === 'sshConfigRefresh' ? { entries: [], added: [], changed: [], removed: [] }
         : key === 'sshConfigDefault' ? { configPath: '/demo/.ssh/config', configExists: false, keys: [] }
@@ -57,7 +57,9 @@ function installFixture(language = 'en') {
 }
 
 async function emitSamples(page) {
-  await page.waitForFunction(() => !!window.__fixture?.callbacks.onSnapshot);
+  // Language modules load after navigation. Wait for the simulated IPC listener
+  // without changing the action timeout or any response-time assertions.
+  await page.waitForFunction(() => !!window.__fixture?.callbacks.onSnapshot, undefined, { polling: 50, timeout: 30000 });
   await page.evaluate(() => ['fake1', 'fake2'].forEach((id, i) => window.__fixture.callbacks.onSnapshot({
     id, status: 'online', gpus: [{ index: 0, name: 'NVIDIA H100', util: i ? 45 : 0, memUsed: i ? 22000 : 4000, memTotal: 81920, temp: 42, power: 100, fan: null, procs: [{ pid: 12345, name: 'python', mem: 2048 }] }],
     processes: [{ pid: 12345, user: 'demo', cpu: 15, mem: 2, rssMb: 2048, state: 'S', started: '12:00', command: 'python demo_train.py', gpu: 0, gpuIndices: [0] }], cpuCores: 16, cpuUsage: 20, loadAvg: [0, 0, 0], memUsed: 2, memTotal: 64, swapUsed: 0, swapTotal: 0, collectedAt: Date.now(),

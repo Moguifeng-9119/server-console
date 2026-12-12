@@ -12,10 +12,18 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('app:confirm-quit', h);
   },
   backgroundContinue: () => ipcRenderer.send('app:background-continue'),
+  editorBusy: (busy) => ipcRenderer.send('app:editor-busy', busy === true),
+  onEditorBlocked: (callback) => {
+    const notify = () => callback();
+    ipcRenderer.on('app:editor-blocked', notify);
+    return () => ipcRenderer.removeListener('app:editor-blocked', notify);
+  },
   forceQuit: () => ipcRenderer.send('app:force-quit'),
   setTitleBarTheme: (theme) => ipcRenderer.invoke('app:set-theme-overlay', theme),
   notify: (title, body) => ipcRenderer.invoke('app:notify', { title, body }),
   storeInfo: () => ipcRenderer.invoke('store:info'),
+  stateWarnings: () => ipcRenderer.invoke('state:warnings'),
+  openStateFolder: () => ipcRenderer.invoke('state:folder'),
   auditList: () => ipcRenderer.invoke('audit:list'),
   auditAppend: (entry) => ipcRenderer.invoke('audit:append', entry),
 
@@ -201,6 +209,7 @@ contextBridge.exposeInMainWorld('api', {
   sftpDelete: (id, p) => ipcRenderer.invoke('sftp:delete', { id, path: p }),
   sftpStat: (id, p) => ipcRenderer.invoke('sftp:stat', { id, path: p }),
   sftpReadText: (id, p, tail) => ipcRenderer.invoke('sftp:readText', { id, path: p, tail }),
+  sftpReadChunk: (id, p, offset, snapshot) => ipcRenderer.invoke('sftp:readChunk', { id, path: p, offset, snapshot }),
   sftpWriteText: (id, p, text, expectedHash) => ipcRenderer.invoke('sftp:writeText', { id, path: p, text, expectedHash }),
   sftpReadBinary: (id, p) => ipcRenderer.invoke('sftp:readBinary', { id, path: p }),
   sftpSearch: (id, base, keyword) => ipcRenderer.invoke('sftp:search', { id, base, keyword }),

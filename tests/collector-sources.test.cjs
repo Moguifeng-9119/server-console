@@ -179,12 +179,17 @@ describe('single active monitoring source', () => {
     const opts = { directory, deliver, endpoint: { url: 'https://example.invalid/webhook' } };
     const config = { rules: [{ id: 'hot', serverId: host.id, metric: 'temperature', threshold: 80, recovery: 65, durationSeconds: 0 }],
       watches: [{ id: 'free', serverId: host.id, minFreeGiB: 1, durationSeconds: 0 }] };
+    const desktop = path.join(directory, 'workbench.json');
+    const sentinel = JSON.stringify({ tasks: [{ id: 'saved', serverId: host.id, command: 'test', status: 'saved' }], events: [] });
+    fs.writeFileSync(desktop, sentinel);
     const first = await serve(config, opts);
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(2));
     await first.close();
     const second = await serve(config, opts);
     await second.poll();
     await second.close();
+    expect(fs.readFileSync(desktop, 'utf8')).toBe(sentinel);
+    expect(JSON.parse(fs.readFileSync(path.join(directory, 'collector-alerts.json'), 'utf8')).tasks).toEqual([]);
     expect(deliver).toHaveBeenCalledTimes(2);
     await serve(config, { ...opts, collect: async () => ({ ...hardware, gpus: [{ ...hardware.gpus[0], temp: 61 }] }) });
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(3));

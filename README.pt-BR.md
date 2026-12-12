@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[Baixar](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
+[Baixar](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Relatar problemas](https://github.com/Moguifeng-9119/server-console/issues) · [Histórico de alterações](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
 ![MIT](https://img.shields.io/badge/license-MIT-252525)
@@ -16,9 +16,13 @@
 
 ![Ver demonstração](assets/demo/workflow.gif)
 
+[Ver demonstração em WebM](assets/demo/workflow.webm)
+
 </details>
 
-## Novidades da 0.21.0
+## Novidades da 0.22.0
+
+- Compare alterações em YAML, JSON e Python no [editor remoto](assets/screenshots/editor.png), pesquise logs grandes por blocos e organize tarefas na [fila pessoal](assets/screenshots/queue.png). Revise scripts Slurm, envie e acompanhe trabalhos e confirme o cancelamento dos seus trabalhos individuais.
 
 - Escolha SSH direto ou um [coletor permanente](docs/HEADLESS-MONITOR.md). Consulte [entregas](assets/screenshots/deliveries.png) e novas tentativas de webhook e Feishu em Alertas.
 
@@ -36,13 +40,13 @@
 
 - Histórico de 30 minutos, 1 hora, 12 horas, 1 dia e 1 semana, comparação GPU, disco/rede, exportações e eventos. Dados originais expiram em 24 horas e resumos em 30 dias.
 
-- Tarefas, logs incrementais, alertas de GPU disponível, regras, contêineres e túneis. Slurm oferece tarefas, detalhes e logs somente para leitura quando suportado pelo host.
+- Tarefas, logs incrementais, alertas de GPU disponível, regras, contêineres e túneis.
 
 - Revise mudanças e exclusões antes de sincronizar. O envio ao salvar distingue fila, transferência, sucesso e falha; o horário de sucesso só muda após a conclusão.
 
 - Diagnóstico e backup de configuração sem credenciais ajudam na recuperação e migração. Webhooks HTTPS são opcionais e desativados inicialmente. Um coletor sem interface iniciado à parte mantém histórico com o aplicativo fechado.
 
-[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[Notas da versão 0.22.0](docs/RELEASE-v0.22.0.md) · [Validação](docs/VALIDATION-0.22.0.md) · [Espaços de trabalho e ferramentas](docs/WORKBENCH-GUIDE.md)
 
 ## Primeiros passos
 
@@ -50,7 +54,7 @@ Escolha um pacote anexado em Releases. Windows não é assinado e pode mostrar S
 
 Adicione ou importe SSH, confirme a impressão digital e abra a visão geral ou área de trabalho. GPU precisa de nvidia-smi; sistema usa Linux /proc. Memória livre não é reserva.
 
-[Detailed usage and recovery](docs/USER-GUIDE.md) · [Security](SECURITY.md) · [Headless collector](docs/HEADLESS-MONITOR.md)
+[Uso e recuperação](docs/USER-GUIDE.md) · [Segurança](SECURITY.md) · [Coletor sem interface](docs/HEADLESS-MONITOR.md)
 
 ## Desenvolvimento
 
@@ -67,7 +71,7 @@ O navegador é uma demonstração simulada identificada. SSH, terminal e SFTP re
 npm run electron:dev
 ```
 
-React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [Architecture](docs/ARCHITECTURE.md)
+React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [Arquitetura](docs/ARCHITECTURE.md)
 
 ```sh
 npm run lint
@@ -77,13 +81,16 @@ npm run smoke
 npm run build
 npm run test:ui
 npm run test:workflow
+npm run test:editor
+npm run test:orchestration
+npm run test:previews
 ```
 
 ## Validação e alcance
 
 O registro de validação detalha testes reais de SSH, pacotes de desktop e uma simulação de dez servidores, incluindo o equipamento e o escopo.
 
-[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Validação da versão atual](docs/VALIDATION-0.22.0.md) · [Empacotamento](.github/workflows/package.yml) · [Metodologia de desempenho](docs/BENCHMARKS.md)
 
 ## Idiomas e guias
 
@@ -91,4 +98,4 @@ O aplicativo e o README estão disponíveis em dez idiomas. As traduções assis
 
 [Experimentos](assets/screenshots/experiments.png) · [Histórico](assets/screenshots/history.png) · [Configurações](assets/screenshots/settings-en.png) · [Todas as capturas](assets/screenshots/)
 
-[Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[Localização](docs/LOCALIZATION.md) · [Como contribuir](CONTRIBUTING.md) · [MIT](LICENSE)

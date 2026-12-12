@@ -16,9 +16,13 @@
 
 ![Watch the workflow](assets/demo/workflow.gif)
 
+[Watch in WebM](assets/demo/workflow.webm)
+
 </details>
 
-## What changes in 0.21.0
+## What changes in 0.22.0
+
+- Review YAML, JSON and Python changes in the [remote editor](assets/screenshots/editor.png), search large logs in chunks and order tasks in a [personal queue](assets/screenshots/queue.png). Preview Slurm scripts, submit jobs, follow their status and confirm cancellation of your own individual jobs.
 
 - Switch between direct SSH and an [always-on collector](docs/HEADLESS-MONITOR.md) in [Monitoring source](assets/screenshots/collector.png). Check webhook and Feishu [delivery attempts](assets/screenshots/deliveries.png) in Alerts.
 
@@ -36,13 +40,13 @@
 
 - History covers 30 minutes, 1 hour, 12 hours, 1 day and 1 week, with multi-GPU comparison, disk/network metrics, exports and task/alert event markers. Raw data expires after 24 hours, summaries after 30 days.
 
-- Use task cards, incremental training logs, GPU availability reminders, configurable alerts, containers and service tunnel templates. Slurm jobs/details/logs are read-only; availability depends on the host.
+- Use task cards, incremental training logs, GPU availability reminders, configurable alerts, containers and service tunnel templates.
 
 - Preview file synchronization and exclusions before applying changes. Save-and-upload distinguishes queued, uploading, success and failure; successful time is recorded only after transfer completion.
 
 - Diagnostics and credential-free configuration backups help recovery and migration. HTTPS webhooks are optional and disabled by default. A separately started headless collector can retain history while the desktop is closed.
 
-[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.22.0 release notes](docs/RELEASE-v0.22.0.md) · [Validation](docs/VALIDATION-0.22.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
 
 ## Get started
 
@@ -77,13 +81,16 @@ npm run smoke
 npm run build
 npm run test:ui
 npm run test:workflow
+npm run test:editor
+npm run test:orchestration
+npm run test:previews
 ```
 
 ## Validation and scope
 
 The validation ledger covers real SSH checks, packaged desktop tests and a ten-host simulation. It lists the exact scope and hardware.
 
-[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Current validation ledger](docs/VALIDATION-0.22.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
 
 ## Languages and guides
 

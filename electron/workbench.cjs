@@ -1,9 +1,11 @@
-const fs = require('node:fs');
+const { StateFile, validWorkbench } = require('./state-file.cjs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const { Worker } = require('node:worker_threads');
 const { redact } = require('./redaction.cjs');
+const { TaskQueue } = require('./task-queue.cjs');
+const { SlurmManager } = require('./slurm.cjs');
 
 function runLogWorker(lines, patterns, mode, trackLoss, context = null, onTraining = null) {
   return new Promise((resolve, reject) => {
@@ -121,19 +123,38 @@ const SYSTEM_COMMAND = "printf '__SC_OS__\\n'; uname -s; printf '__SC_DF__\\n'; 
 
 /** Local persisted workspaces and explicitly requested remote tools. */
 class WorkbenchManager {
-  constructor({ directory, getConnection, getServers = () => [], notify = (_title, _body) => {}, onEvent = (_event) => {}, deliveryPlan = (_type) => undefined, historyQuery = null, usageQuery = null, researchRequest = null, onResource = (_serverId, _value) => {}, resourceConcurrency = 4, now = Date.now }) {
-    this.file = path.join(directory, 'workbench.json'); this.getConnection = getConnection; this.getServers = getServers; this.notify = notify; this.onEvent = onEvent; this.deliveryPlan = deliveryPlan; this.historyQuery = historyQuery; this.usageQuery = usageQuery;
-    this.data = { version: 1, tasks: [], watches: [], rules: [], events: [], templates: [], logs: [], env: [] }; this.previous = new Map(); this.snapshots = new Map(); this.progress = new Map(); this.running = new Set(); this.closed = false; this.taskPollAt = new Map();
+  constructor({ directory, collector = false, getConnection, getServers = () => [], notify = (_title, _body) => {}, onEvent = (_event) => {}, deliveryPlan = (_type) => undefined, historyQuery = null, usageQuery = null, researchRequest = null, onResource = (_serverId, _value) => {}, resourceConcurrency = 4, now = Date.now }) {
+    this.file = path.join(directory, collector ? 'collector-alerts.json' : 'workbench.json'); this.getConnection = getConnection; this.getServers = getServers; this.notify = notify; this.onEvent = onEvent; this.deliveryPlan = deliveryPlan; this.historyQuery = historyQuery; this.usageQuery = usageQuery;
+    this.stateFile = new StateFile(this.file);
+    this.queue = new TaskQueue(this);
+    this.slurm = new SlurmManager(this);
+    this.data = { version: 1, tasks: [], queues: [], slurm: [], watches: [], rules: [], events: [], templates: [], logs: [], env: [] }; this.previous = new Map(); this.snapshots = new Map(); this.progress = new Map(); this.running = new Set(); this.closed = false; this.taskPollAt = new Map();
     this.clockCache = new Map(); // serverId -> { at, date, minutes }（服务器本地时钟，10s 缓存）
     this.logInFlight = new Map(); this.statusInFlight = new Map(); this.stopping = new Set();
     this.researchRequest = researchRequest;
     this.onResource = onResource; this.resourceNow = now; this.resourceConcurrency = Math.max(1, Math.min(16, Math.floor(Number(resourceConcurrency) || 4)));
     this.resourceIdentities = new Map(); this.resourceInFlight = new Map(); this.resourceFailures = new Map(); this.resourceQueue = []; this.resourceActive = 0; this.resourceBusyHosts = new Set();
   }
-  init() { if (fs.existsSync(this.file)) { const saved = JSON.parse(fs.readFileSync(this.file, 'utf8')); for (const key of ['tasks', 'watches', 'rules', 'events', 'templates', 'logs', 'env']) if (Array.isArray(saved[key])) this.data[key] = saved[key]; } return this; }
-  persist() { fs.mkdirSync(path.dirname(this.file), { recursive: true }); const tmp = this.file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 }); fs.renameSync(tmp, this.file); }
-  close() { this.closed = true; for (const job of this.resourceQueue.splice(0)) { job.reject(new Error('Workbench is closed')); this.resourceInFlight.delete(job.serverId); } this.persist(); }
-  server(id) { if (!this.getServers().some((s) => s.id === id)) throw new Error('Server no longer exists'); return this.getConnection(id); }
+  init() {
+    const saved = this.stateFile.load(validWorkbench);
+    if (!saved) return this;
+    for (const key of ['tasks', 'queues', 'slurm', 'watches', 'rules', 'events', 'templates', 'logs', 'env']) {
+      if (Array.isArray(saved[key])) this.data[key] = saved[key];
+    }
+    for (const queue of this.data.queues) {
+      if (this.data.tasks.some((task) => task.pendingLaunch && queue.ids.includes(task.id))) {
+        queue.paused = true; queue.reason = 'launch'; queue.revision++;
+      }
+    }
+    // A process exit during SSH may have lost the reply. Query Slurm by the
+    // marker that was committed before sending, without resubmitting anything.
+    for (const record of this.data.slurm) if (record.status === 'submitting') record.status = 'unknown';
+    return this;
+  }
+  persist() { this.stateFile.write(this.data); }
+  close() { this.closed = true; for (const job of this.resourceQueue.splice(0)) { job.reject(new Error('Workbench is closed')); this.resourceInFlight.delete(job.serverId); } if (!this.stateFile.warning?.locked) this.persist(); }
+  checkServer(id) { if (!this.getServers().some((s) => s.id === id)) throw new Error('Server no longer exists'); }
+  server(id) { this.checkServer(id); return this.getConnection(id); }
   async exec(serverId, command, timeout = 15000) { if (this.closed) throw new Error('Workbench is closed'); const connection = await this.server(serverId); const result = await connection.exec(command, timeout); if (result.code !== 0 || result.signal) throw new Error(text(result.stderr || 'Remote command failed: ' + (result.signal || result.code), 2000)); if (Buffer.byteLength(result.stdout || '') > 8 * 1024 * 1024) throw new Error('Remote result exceeds 8 MiB'); return result.stdout || ''; }
   forgetServer(serverId) {
     for (const cache of [this.snapshots, this.clockCache, this.taskPollAt, this.resourceIdentities, this.resourceInFlight, this.resourceFailures, this.previous]) cache.delete(serverId);
@@ -297,7 +318,7 @@ class WorkbenchManager {
     return clone(value);
   }
   async saveLog(r, sid, automatic = false) {
-    this.server(sid);
+    this.checkServer(sid);
     const path = text(r.path, 4096).trim();
     if (!path.startsWith('/') || /[\0\r\n]/.test(path)) throw new Error('An absolute log path is required');
     const patterns = [...new Set((Array.isArray(r.patterns) ? r.patterns : String(r.patterns || '').split(/\r?\n/)).map((p) => String(p).trim()).filter(Boolean))].slice(0, 8);
@@ -336,16 +357,47 @@ class WorkbenchManager {
     if (op === 'gpuDiagnostics') return this.gpuDiagnostics(sid);
     if (op === 'tmux' || op === 'tmux.list') { const result = await this.exec(sid, "if ! command -v tmux >/dev/null 2>&1; then printf '__UNSUPPORTED__'; elif tmux list-sessions -F '#{session_name}\\t#{session_windows}\\t#{session_attached}' 2>/dev/null; then :; else printf '__EMPTY__'; fi"); return { available: !result.includes('__UNSUPPORTED__'), sessions: result.split(/\r?\n/).filter((l) => l && !l.startsWith('__')).map((line) => { const [name, windows, attached] = line.split('\t'); return { name, windows: +windows, attached: +attached }; }) }; }
     if (op === 'tmux.attach') { const sessions = await this.request({ operation: 'tmux.list', serverId: sid }); if (!sessions.sessions.some((s) => s.name === r.name)) throw new Error('Session no longer exists'); return { command: 'tmux attach-session -t ' + quote(String(r.name)) }; }
+    if (typeof op === 'string' && op.startsWith('slurm')) return this.slurm.request(r);
+    if (op === 'queueList') return this.queue.list(sid);
+    if (op === 'queueChange') return this.queue.change(r);
+    if (op === 'queueSnapshot') {
+      const fields = ['id', 'serverId', 'name', 'cwd', 'gpu', 'status', 'schedule', 'remoteId', 'sessionName', 'exitCode',
+        'startedAt', 'finishedAt', 'stateError', 'runError', 'logError', 'error'];
+      const tasks = this.data.tasks.filter((t) => t.serverId === sid).map((task) => ({
+        ...Object.fromEntries(fields.map((key) => [key, task[key]])),
+        command: task.command.length > 500 ? task.command.slice(0, 500) + '…' : task.command,
+        preparing: !!task.pendingLaunch, recoveryError: task.recoveryError,
+      }));
+      return { ...this.queue.list(sid), tasks: clone(tasks) };
+    }
+    if (['taskSave', 'taskDelete'].includes(op) && r.id && this.queue.contains(idOf(r.id))) throw new Error('Remove the task from the queue first');
     if (op === 'taskList') return clone(this.data.tasks.filter((t) => !sid || t.serverId === sid));
-    if (op === 'taskSave') { this.server(sid); const existing = this.data.tasks.find((t) => t.id === r.id); if (existing && existing.serverId !== sid) throw new Error('Task server cannot be changed'); if (existing && (existing.remoteId || this.running.has(existing.id))) throw new Error('Started tasks are immutable; create a new task'); const command = text(r.command, 65536).trim(); if (!command) throw new Error('Enter a command'); const cwd = text(r.cwd || '~'); if (cwd !== '~' && !cwd.startsWith('/')) throw new Error('Working directory must be absolute or ~'); const gpu = text(r.gpu, 2048); if (gpu && !/^[a-zA-Z0-9,._/-]+$/.test(gpu)) throw new Error('Invalid GPU selection'); const schedule = normalizeSchedule(r.schedule, existing?.schedule); const training = require('./generated/schema.js').runInputSchema.parse({ serverId: sid, name: r.name || 'Training', command, cwd, gpu, parameters: r.parameters, totalSteps: r.totalSteps, workspaceId: r.workspaceId }); return this.upsert('tasks', { id: r.id, serverId: sid, name: text(r.name || 'Training', 120), command, cwd, gpu, schedule, workspaceId: training.workspaceId, parameters: training.parameters, totalSteps: training.totalSteps, logPath: text(r.logPath), terminal: r.terminal && typeof r.terminal === 'object' ? { name: text(r.terminal.name, 120) } : {}, status: 'saved', createdAt: existing?.createdAt || Date.now() }); }
+    if (op === 'taskSave') {
+      this.checkServer(sid);
+      const existing = r.id ? this.data.tasks.find((t) => t.id === idOf(r.id)) : null;
+      if (existing && existing.serverId !== sid) throw new Error('Task server cannot be changed');
+      if (existing && (existing.remoteId || existing.pendingLaunch || this.running.has(existing.id))) throw new Error('Started tasks are immutable; create a new task');
+      const schema = require('./generated/schema.js');
+      const values = schema.taskFormSchema.safeParse({ name: r.name || 'Training', command: r.command, cwd: r.cwd ?? '~', gpu: r.gpu ?? '' });
+      if (!values.success) throw new Error('Invalid task ' + String(values.error.issues[0].path[0]));
+      if (r.schedule?.enabled !== false && Array.isArray(r.schedule?.days) && !r.schedule.days.length) throw new Error('Select at least one day');
+      const schedule = normalizeSchedule(r.schedule, existing?.schedule);
+      const training = schema.runInputSchema.parse({ serverId: sid, ...values.data, parameters: r.parameters, totalSteps: r.totalSteps, workspaceId: r.workspaceId });
+      return this.upsert('tasks', {
+        id: r.id, serverId: sid, ...values.data, schedule, workspaceId: training.workspaceId, parameters: training.parameters,
+        totalSteps: training.totalSteps, logPath: text(r.logPath),
+        terminal: r.terminal && typeof r.terminal === 'object' ? { name: text(r.terminal.name, 120) } : {},
+        status: 'saved', createdAt: existing?.createdAt || Date.now(),
+      });
+    }
     if (op === 'taskStart') return this.startTask(idOf(r.id));
     if (op === 'taskStop') return this.killTask(idOf(r.id), 'Stopped manually');
     if (op === 'taskStatus') return this.taskStatus(idOf(r.id));
     if (op === 'taskLog') { const task = this.task(idOf(r.id)); if (!task.remoteId) return { text: '', truncated: false }; return { text: await this.exec(task.serverId, 'tail -c 262144 -- ' + taskPath(task.remoteId) + '/output.log'), truncated: true }; }
-    if (op === 'taskDelete') { const task = this.task(idOf(r.id)); if (this.running.has(task.id) || this.stopping.has(task.id) || ['starting', 'running', 'unknown'].includes(task.status)) throw new Error('A live task must remain tracked'); this.commitLists({ tasks: this.data.tasks.filter((t) => t.id !== task.id) }); return true; }
+    if (op === 'taskDelete') { const task = this.task(idOf(r.id)); if (task.pendingLaunch || this.running.has(task.id) || this.stopping.has(task.id) || ['starting', 'running', 'unknown'].includes(task.status)) throw new Error('A live task must remain tracked'); this.commitLists({ tasks: this.data.tasks.filter((t) => t.id !== task.id) }); return true; }
     if (op === 'watchList' || op === 'ruleList' || op === 'templateList') return clone(this.data[op === 'watchList' ? 'watches' : op === 'ruleList' ? 'rules' : 'templates'].filter((t) => !sid || !t.serverId || t.serverId === sid));
-    if (op === 'watchSave') { this.server(sid); return this.upsert('watches', { id: r.id, serverId: sid, model: text(r.model, 120), minFreeGiB: Math.max(0, finite(r.minFreeGiB)), durationSeconds: Math.max(0, Math.min(86400, finite(r.durationSeconds, 30))), enabled: r.enabled !== false }); }
-    if (op === 'ruleSave') { if (sid) this.server(sid); if (!['gpuUtil', 'temperature', 'memoryPercent', 'cpuUsage', 'offline', 'occupiedIdle'].includes(r.metric)) throw new Error('Invalid alert metric'); if (![r.threshold, r.recovery].every((v) => Number.isFinite(Number(v)))) throw new Error('Invalid alert threshold'); const direction = r.direction === 'below' ? 'below' : 'above'; // occupiedIdle 语义反转：threshold=util 上限、recovery=mem 下限，天然 recovery ≥ threshold
+    if (op === 'watchSave') { this.checkServer(sid); return this.upsert('watches', { id: r.id, serverId: sid, model: text(r.model, 120), minFreeGiB: Math.max(0, finite(r.minFreeGiB)), durationSeconds: Math.max(0, Math.min(86400, finite(r.durationSeconds, 30))), enabled: r.enabled !== false }); }
+    if (op === 'ruleSave') { if (sid) this.checkServer(sid); if (!['gpuUtil', 'temperature', 'memoryPercent', 'cpuUsage', 'offline', 'occupiedIdle'].includes(r.metric)) throw new Error('Invalid alert metric'); if (![r.threshold, r.recovery].every((v) => Number.isFinite(Number(v)))) throw new Error('Invalid alert threshold'); const direction = r.direction === 'below' ? 'below' : 'above'; // occupiedIdle 语义反转：threshold=util 上限、recovery=mem 下限，天然 recovery ≥ threshold
 if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'above' ? +r.recovery > +r.threshold : +r.recovery < +r.threshold) throw new Error('Recovery must provide hysteresis'); for (const key of ['quietStart', 'quietEnd']) if (r[key] && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(r[key])) throw new Error('Invalid quiet hours'); return this.upsert('rules', { id: r.id, serverId: sid, name: text(r.name || r.metric, 120), metric: r.metric, direction, threshold: +r.threshold, recovery: +r.recovery, durationSeconds: Math.max(0, finite(r.durationSeconds, 30)), cooldownSeconds: Math.max(0, finite(r.cooldownSeconds, 300)), quietStart: r.quietStart || '', quietEnd: r.quietEnd || '', enabled: r.enabled !== false }); }
     if (op === 'templateSave') { const command = text(r.command, 65536); if (!command.trim()) throw new Error('Enter a command template'); return this.upsert('templates', { id: r.id, name: text(r.name || 'Command', 120), command }); }
     if (op === 'templateRender') { const template = this.data.templates.find((t) => t.id === r.id); if (!template) throw new Error('Template not found'); return { command: template.command.replace(/\{\{([a-zA-Z_]\w*)\}\}/g, (_whole, key) => { if (!Object.hasOwn(r.parameters || {}, key)) throw new Error('Missing parameter: ' + key); return quote(text(r.parameters[key], 4096)); }) }; }
@@ -371,10 +423,32 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
     if (op === 'logPoll') return this.pollLog(idOf(r.id));
     throw new Error('Unsupported workbench operation');
   }
-  task(id) { const task = this.data.tasks.find((t) => t.id === id); if (!task) throw new Error('Task not found'); this.server(task.serverId); return task; }
-  async startTask(id, scheduled = null) {
+  task(id) { const task = this.data.tasks.find((t) => t.id === id); if (!task) throw new Error('Task not found'); this.checkServer(task.serverId); return task; }
+  async discardRegistration(task) {
+    if (this.researchRequest) {
+      await this.researchRequest('runAbortUnsent', { id: task.pendingLaunch, serverId: task.serverId, taskId: task.id });
+    }
+    if (this.closed || !this.data.tasks.includes(task)) return;
+    const restored = { ...task };
+    delete restored.pendingLaunch;
+    delete restored.recoveryError;
+    this.commitLists({ tasks: this.data.tasks.map((item) => item === task ? restored : item) });
+  }
+  async recoverLaunches() {
+    for (const task of this.data.tasks) {
+      if (this.closed || !task.pendingLaunch || this.running.has(task.id) || !this.data.tasks.includes(task)) continue;
+      this.running.add(task.id);
+      try { await this.discardRegistration(task); }
+      catch (error) { task.recoveryError = String(error.message || error); }
+      finally { this.running.delete(task.id); }
+    }
+  }
+  async startTask(id, scheduled = null, queue = null) {
     const prior = this.task(id);
-    if (this.closed || this.stopping.has(id) || this.running.has(id) || this.statusInFlight.has(id)) throw new Error('Task operation in progress');
+    if (this.queue.contains(id) && (!queue || queue !== this.queue.get(prior.serverId) || queue.ids[0] !== id || queue.paused)) {
+      throw new Error('Task is managed by the queue');
+    }
+    if (prior.pendingLaunch || this.closed || this.stopping.has(id) || this.running.has(id) || this.statusInFlight.has(id)) throw new Error('Task operation in progress');
     if (prior.remoteId && (!scheduled || ['starting', 'running', 'unknown'].includes(prior.status))) throw new Error('Task already started; create a new card to rerun');
     this.running.add(id);
     try {
@@ -391,14 +465,21 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       const fields = ['id', 'name', 'serverId', 'workspaceId', 'command', 'cwd', 'gpu', 'parameters', 'totalSteps', 'logPath', 'terminal', 'createdAt'];
       const definition = Object.fromEntries(fields.map((key) => [key, prior[key]]));
       const task = { ...definition, schedule, remoteId: crypto.randomUUID(), status: 'starting', startedAt };
-      this.commitLists({ tasks: this.data.tasks.map((item) => item === prior ? task : item) });
+      // Until the second commit the old card is intact, and no command can
+      // have reached SSH. An interrupted registration is therefore recoverable.
+      const staging = { ...prior, pendingLaunch: task.remoteId };
+      this.commitLists({ tasks: this.data.tasks.map((item) => item === prior ? staging : item) });
+      let registered = false;
       try {
         await this.ensureTaskRun(task, 'starting');
-        if (this.closed || this.task(id) !== task) throw new Error('Task changed before launch');
+        registered = !!this.researchRequest;
+        if (this.closed || this.task(id) !== staging || queue && this.queue.get(prior.serverId) !== queue) throw new Error('Task changed before launch');
+        this.commitLists({ tasks: this.data.tasks.map((item) => item === staging ? task : item) });
       } catch (error) {
-        // No SSH launch has been attempted. Restore the saved card and its previous occurrence.
-        this.data.tasks = this.data.tasks.map((item) => item === task ? prior : item);
-        this.persist();
+        if (!this.closed && this.data.tasks.includes(staging)) {
+          if (registered) await this.discardRegistration(staging);
+          else this.commitLists({ tasks: this.data.tasks.map((item) => item === staging ? prior : item) });
+        }
         throw error;
       }
       return await this.launchTask(task);
@@ -435,7 +516,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
   }
   taskStatus(id) {
     const task = this.task(id);
-    if (!task.remoteId || this.running.has(id) || this.stopping.has(id)) return Promise.resolve(clone(task));
+    if (task.pendingLaunch || !task.remoteId || this.running.has(id) || this.stopping.has(id)) return Promise.resolve(clone(task));
     const active = this.statusInFlight.get(id);
     if (active?.task === task && active.remoteId === task.remoteId) return active.request;
     const probe = { task, remoteId: task.remoteId };
@@ -477,7 +558,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
     }
     if (!current()) return result();
     delete task.error;
-    if (/^\d+$/.test(output)) {
+    if (/^\d{1,3}$/.test(output) && Number(output) <= 255) {
       const done = ['succeeded', 'failed'].includes(task.status);
       task.exitCode = +output; task.status = task.exitCode === 0 ? 'succeeded' : 'failed';
       if (!done) { task.finishedAt = Date.now(); task.completionPending = true; }
@@ -606,7 +687,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
       try { clock = await this.serverClock(serverId, now); } catch { continue; }
       for (const task of tasks) {
         const lock = 'sched:' + task.id;
-        if (this.closed || !this.data.tasks.includes(task) || !task.schedule?.enabled || this.running.has(lock) || this.running.has(task.id) || this.stopping.has(task.id)) continue;
+        if (task.pendingLaunch || this.closed || !this.data.tasks.includes(task) || !task.schedule?.enabled || this.running.has(lock) || this.running.has(task.id) || this.stopping.has(task.id)) continue;
         this.running.add(lock);
         try { await this.applySchedule(task, clock, now); } catch { /* 下轮重试 */ }
         finally { this.running.delete(lock); }
@@ -651,7 +732,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
     return { available: true, engine, containers: values.map((c) => ({ id: c.ID || c.Id || c.id, name: c.Names || c.names || c.Name, image: c.Image || c.image, status: c.Status || c.status || c.State, ports: c.Ports || c.ports, raw: c })), stats, statsError };
   }
   async report(sid, rangeMs = 604800000) {
-    this.server(sid); if (!this.historyQuery) throw new Error('History is unavailable'); const range = [1800000, 3600000, 43200000, 86400000, 604800000].includes(rangeMs) ? rangeMs : 604800000; const base = await this.historyQuery({ serverId: sid, device: 'all', metric: 'util', rangeMs: range });
+    this.checkServer(sid); if (!this.historyQuery) throw new Error('History is unavailable'); const range = [1800000, 3600000, 43200000, 86400000, 604800000].includes(rangeMs) ? rangeMs : 604800000; const base = await this.historyQuery({ serverId: sid, device: 'all', metric: 'util', rangeMs: range });
     const devices = base.devices.filter((d) => d.metric === 'util').slice(0, 64); const results = await Promise.all(devices.map((d) => this.historyQuery({ serverId: sid, device: d.device, metric: d.metric, rangeMs: range })));
     return { serverId: sid, start: base.start, end: base.end, generatedAt: Date.now(), devices: results.map((result, i) => { let integral = 0, coveredMs = 0, peak = null; for (const p of result.points) { if (typeof p.value === 'number' && p.coveredMs > 0) { integral += p.value * p.coveredMs; coveredMs += p.coveredMs; } if (typeof p.max === 'number') peak = peak === null ? p.max : Math.max(peak, p.max); } return { ...devices[i], average: coveredMs ? integral / coveredMs : null, peak, coveredMs, coveragePercent: Math.min(100, coveredMs / (result.end - result.start) * 100), busyEquivalentHours: integral / 100 / 3600000 }; }), tasks: this.data.tasks.filter((t) => t.serverId === sid && t.startedAt >= base.start).map((t) => ({ name: t.name, status: t.status, exitCode: t.exitCode ?? null, startedAt: t.startedAt, finishedAt: t.finishedAt || null })), note: 'Busy-equivalent hours integrate utilization over observed time; uncovered time and untracked jobs are unknown.' };
   }
@@ -683,7 +764,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
     if (!original) throw new Error('Log watcher not found');
     const log = clone(original);
     if (log.automatic && log.completedAt) return log;
-    this.server(log.serverId);
+    this.checkServer(log.serverId);
     const cursor = log.cursor?.path === log.path ? log.cursor : null;
     const previousOffset = Number.isSafeInteger(cursor?.offset) ? cursor.offset : 0;
     const command = [
@@ -802,7 +883,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
 
   // ===== 环境一致性 =====
   async envCollect(sid) {
-    this.server(sid);
+    this.checkServer(sid);
     const out = await this.exec(sid, [
       "printf '__SC_DRV__\\n'; nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1",
       "printf '__SC_CUDA__\\n'; nvcc --version 2>/dev/null | grep -o 'release [0-9.]*' | head -1",
@@ -822,7 +903,7 @@ if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'ab
   }
 
   async gpuDiagnostics(sid) {
-    this.server(sid);
+    this.checkServer(sid);
     const fields = ['pstate', 'ecc.mode.current', 'ecc.errors.uncorrected.volatile.total', 'pcie.link.gen.current', 'pcie.link.width.current', 'mig.mode.current', 'clocks_throttle_reasons.active', 'clocks.current.sm', 'clocks.max.sm'];
     const command = fields.map((field, index) => `printf '__SC_DIAG_${index}__\\n'; nvidia-smi --query-gpu=index,uuid,${field} --format=csv,noheader,nounits 2>/dev/null || printf '__UNSUPPORTED__\\n'`).join('; ') + "; printf '__SC_DIAG_LAYOUT__\\n'; nvidia-smi -L 2>/dev/null || true; printf '__SC_DIAG_NVLINK__\\n'; nvidia-smi nvlink --status 2>/dev/null || true";
     const output = await this.exec(sid, command, 30000), devices = new Map();

@@ -458,3 +458,8 @@ meter::-webkit-meter-optimum-value, meter::-webkit-meter-suboptimum-value, meter
 }
 meter::-moz-meter-bar { border-radius: 100px; background: var(--text); }
 progress::-moz-progress-bar { border-radius: 100px; background: var(--text); }
+
+.app .state-warnings { max-height: 28vh; overflow: auto; background: var(--bg-elev); }
+.state-warnings > svg { color: var(--warn); flex-shrink: 0; }
+.state-warnings > div { flex: 1 1 18rem; min-width: 0; }
+.state-warnings p { margin: 3px 0; line-height: 1.5; overflow-wrap: anywhere; }

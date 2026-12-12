@@ -1,0 +1,49 @@
+.sheet #editor-title .sheet-title span,
+.editor-path { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editor-view-tools, .code-toolbar, .editor-footer, .find-bar, .log-controls, .log-hits, .editor-status {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
+}
+.editor-view-tools { margin-top: 12px; font-size: 12px; }
+.editor-view-tools .seg { flex-wrap: wrap; max-width: 100%; }
+.editor-view-tools .seg button { white-space: normal; }
+.editor-view-tools .mono { margin-inline-start: auto; }
+.editor-warning, .editor-status { color: var(--warn); }
+.viewer-dlg, .code-editor, .log-viewer { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.viewer-dlg { padding: 12px 18px 16px; gap: 10px; font-size: 13px; overflow: auto; overscroll-behavior: contain; }
+.viewer-dlg > *:not(.code-editor,.log-viewer) { flex-shrink: 0; }
+.viewer-dlg :is(.code-editor,.log-viewer) { min-height: 165px; gap: 8px; }
+.editor-path { color: var(--text-dim); line-height: 1.45; font-size: 12px; user-select: text; }
+.code-stage, .log-lines {
+  border: 1px solid var(--edge); background: var(--bg-elev); border-radius: 13px;
+  min-width: 0; min-height: 100px; flex: 1; overflow: hidden; position: relative;
+}
+.code-stage:focus-within { border-color: var(--text-dim); }
+.code-stage .monaco-editor { text-align: left; }
+.code-stage .monaco-editor .inputarea { min-height: 0; border-radius: 0; box-shadow: none; padding: 0; }
+.code-stage .monaco-editor :focus { outline: none; }
+.code-stage .monaco-diff-editor { filter: grayscale(1); }
+.code-toolbar { justify-content: space-between; }
+.code-toolbar > span, .log-hits, .log-controls .mono { font-size: 12px; color: var(--text-dim); }
+.viewer-dlg :is(.log-controls,.find-bar) input { flex: 1; min-width: min(140px,100%); max-width: 100%; border-radius: 9px; border: 1px solid var(--edge); padding: 5px 8px; color: var(--text); background: var(--bg-elev); }
+.find-bar { flex: 1; }
+.log-hits > span:first-child { flex: 1; min-width: min(170px,100%); }
+.log-controls span.mono { margin-inline: auto; overflow-wrap: anywhere; }
+.log-controls button, .find-bar button { justify-content: center; min-width: 32px; }
+.log-lines { overflow: auto; user-select: text; white-space: pre; font-size: 12px; overscroll-behavior: contain; }
+.log-line { display: flex; position: absolute; top: 0; left: 0; min-width: 100%; width: max-content; line-height: 23px; padding-right: 16px; }
+.log-line mark { color: var(--accent-ink); background: var(--text); }
+.log-address { display: block; color: var(--text-dim); border-right: 1px solid var(--edge); background: var(--bg); margin-right: 12px; font-size: 11px; text-align: right; padding: 0 10px; min-width: 12ch; user-select: none; }
+.editor-footer { padding-top: 4px; justify-content: flex-end; }
+.editor-footer .btn:first-child:not(.primary) { margin-right: auto; }
+.editor-status { background: var(--bg-elev); padding: 9px 11px; border-radius: 10px; overflow-wrap: anywhere; }
+.editor-status span { flex: 1; min-width: min(220px,100%); }
+.editor-note { font-size: 12px; color: var(--text-dim); margin: 0; }
+.diff-labels { display: flex; gap: 12px; justify-content: space-between; color: var(--text-dim); font-weight: 600; }
+.diff-labels span { flex: 1; }
+@container sheet (max-width: 610px) {
+  .viewer-dlg { padding: 10px 12px 14px; }
+  .viewer-dlg .btn, .editor-view-tools { font-size: 12px; }
+  .log-controls, .find-bar, .editor-view-tools, .editor-footer { gap: 5px; }
+  .log-controls .mono { order: 3; flex-basis: 100%; }
+  .code-editor:has(.find-bar) { min-height: 330px; }
+}

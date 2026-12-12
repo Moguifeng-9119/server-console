@@ -1,4 +1,3 @@
-const path = require('node:path');
 const crypto = require('node:crypto');
 const { WorkbenchManager } = require('../workbench.cjs');
 const { NotificationService } = require('../notification-service.cjs');
@@ -12,13 +11,13 @@ async function headlessAlerts({ directory, servers, rules = [], watches = [], st
   const settings = { enabled: Boolean(url), url, adapter, types: ['rule-triggered', 'rule-recovered', 'gpu-available'] };
   const queue = new NotificationService({ store, settings: () => settings, deliver, onError });
   const manager = new WorkbenchManager({
-    directory, getServers: () => servers, getConnection: () => null, deliveryPlan: (type) => queue.plan(type),
+    directory, collector: true, getServers: () => servers, getConnection: () => null, deliveryPlan: (type) => queue.plan(type),
     onEvent: (event) => { if (event?.id) void queue.offer(event).catch(onError); },
   });
   // A separate file is intentional. A collector never resumes desktop tasks,
   // shell templates or log watchers even when given an existing data directory.
-  manager.file = path.join(directory, 'collector-alerts.json');
   manager.init();
+  if (manager.stateFile.warning) onError(new Error('Unable to load the collector alert history. Check collector-alerts.json.'));
   const previous = manager.data;
   const config = new WorkbenchManager({ directory, getServers: () => servers, getConnection: () => null });
   config.persist = () => {};

@@ -18,7 +18,8 @@ const { HistoryStore } = require('./history-store.cjs');
 const { TieredScheduler } = require('./monitoring/scheduler.cjs');
 const { HistoryAggregator } = require('./monitoring/history-aggregator.cjs');
 const { HistoryWriter } = require('./history-writer.cjs');
-const { TextEditor, digest } = require('./text-editor.cjs');
+const { TextEditor } = require('./text-editor.cjs');
+const { TextReader } = require('./text-reader.cjs');
 const { createFrame, computeDelta } = require('./monitoring/protocol.cjs');
 
 const pool = new Pool();
@@ -140,7 +141,8 @@ function wrap(fn) {
     try {
       return { ok: true, data: await fn(arg) };
     } catch (e) {
-      return { ok: false, error: (e && e.message) || String(e) };
+      const code = e?.code;
+      return { ok: false, error: (e && e.message) || String(e), ...(['TEXT_CHANGED', 'TEXT_ENCODING'].includes(code) ? { code } : {}) };
     }
   };
 }
@@ -246,8 +248,9 @@ function registerIpc() {
     }
   });
 
+  const textEditor = new TextEditor({ getConnection: getConn, getStaging: () => transfers.staging });
   const assertUnused = (id) => {
-    if (inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings, sources })) throw new Error(lang.t('serverInUse'));
+    if (textEditor.hasLive(id) || inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings, sources })) throw new Error(lang.t('serverInUse'));
   };
   const resetConnection = (id) => {
     closeServerTerminals(id); clearTelemetry(id); pool.remove(id);
@@ -383,56 +386,12 @@ function registerIpc() {
   ipcMain.handle('sftp:delete', wrap(async ({ id, path: p }) => (await getConn(id)).removeRemote(p)));
   ipcMain.handle('sftp:stat', wrap(async ({ id, path: p }) => (await getConn(id)).statRemote(p)));
 
-  // 文本查看：小文件读前 512KB；tail 模式取最后 500 行
-  ipcMain.handle(
-    'sftp:readText',
-    wrap(async ({ id, path: p, tail }) => {
-      const conn = await getConn(id);
-      const MAX = 512 * 1024;
-      if (tail) {
-        const { stdout } = await conn.exec(`tail -n 500 -- ${shq(p)}`, 15000);
-        if (stdout.includes('\x00')) throw new Error(lang.t('binary'));
-        return { text: stdout, truncated: true, mode: 'tail' };
-      }
-      const st = await conn.statRemote(p);
-      const sftp = await conn.sftp();
-      const text = await new Promise((resolve, reject) => {
-        const stream = sftp.createReadStream(p, { start: 0, end: MAX - 1 });
-        const chunks = [];
-        stream.on('data', (d) => chunks.push(d));
-        stream.on('end', () => {
-          const buf = Buffer.concat(chunks).toString('utf8');
-          // 含 NUL 字节通常是二进制文件，不做文本预览
-          if (buf.includes('\x00')) return reject(new Error(lang.t('binary')));
-          resolve(buf);
-        });
-        stream.on('error', reject);
-      });
-      return { text, contentHash: st.size > MAX ? undefined : digest(Buffer.from(text, 'utf8')), truncated: st.size > MAX, size: st.size, mode: 'head' };
-    }),
-  );
+  const textReader = new TextReader({ getConnection: getConn });
+  ipcMain.handle('sftp:readText', wrap((request) => textReader.read(request)));
+  ipcMain.handle('sftp:readChunk', wrap((request) => textReader.chunk(request)));
 
-  // 图片/二进制预览：读前 2MB 转 base64，按扩展名猜 MIME
-  ipcMain.handle(
-    'sftp:readBinary',
-    wrap(async ({ id, path: p }) => {
-      const conn = await getConn(id);
-      const MAX = 2 * 1024 * 1024;
-      const st = await conn.statRemote(p);
-      const sftp = await conn.sftp();
-      const data = await new Promise((resolve, reject) => {
-        const chunks = [];
-        const stream = sftp.createReadStream(p, { start: 0, end: MAX - 1 });
-        stream.on('data', (d) => chunks.push(d));
-        stream.on('end', () => resolve(Buffer.concat(chunks)));
-        stream.on('error', reject);
-      });
-      const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
-      return { data: data.toString('base64'), mime: MIME[path.extname(p).toLowerCase()] || 'application/octet-stream', truncated: st.size > MAX, size: st.size };
-    }),
-  );
+  ipcMain.handle('sftp:readBinary', wrap((request) => textReader.binary(request)));
 
-  const textEditor = new TextEditor({ getConnection: getConn });
   ipcMain.handle('sftp:writeText', wrap((request) => textEditor.write(request)));
 
   // 文件搜索：远程 find（限制深度与条数）
@@ -581,17 +540,16 @@ function registerIpc() {
   });
 
   // ============ 快速命令片段 ============
-  const snippetsFile = () => path.join(app.getPath('userData'), 'snippets.json');
-  ipcMain.handle('snippets:list', () => {
-    try {
-      return JSON.parse(fs.readFileSync(snippetsFile(), 'utf8'));
-    } catch {
-      return [];
-    }
-  });
+  const { StateFile, records } = require('./state-file.cjs');
+  const snippetsFile = new StateFile(path.join(app.getPath('userData'), 'snippets.json'));
+  const validSnippets = (list) => records(list) && list.every((sn) =>
+    typeof sn.id === 'string' && typeof sn.name === 'string' && typeof sn.cmd === 'string');
+  let snippets = snippetsFile.load(validSnippets) || [];
+  ipcMain.handle('snippets:list', () => snippets);
   ipcMain.handle('snippets:set', (_e, list) => {
-    fs.mkdirSync(path.dirname(snippetsFile()), { recursive: true });
-    fs.writeFileSync(snippetsFile(), JSON.stringify(Array.isArray(list) ? list : [], null, 2), { mode: 0o600 });
+    if (!validSnippets(list)) throw new Error('Invalid command snippets');
+    snippetsFile.write(list);
+    snippets = list;
     return true;
   });
 
@@ -843,6 +801,7 @@ function registerIpc() {
     onImport: (result) => broadcast('configuration:import-result', result),
     exportState: () => ({ rules: workbench.data.rules, watches: workbench.data.watches, templates: workbench.data.templates }),
     importState: async (state) => {
+      workbench.stateFile.assertWritable();
       const next = servers.map((server) => ({ ...server }));
       for (const imported of state.servers || []) {
         const existing = next.find((item) => item.id === imported.id);
@@ -891,6 +850,19 @@ function registerIpc() {
   notifications = new NotificationService({ store: historyStore, settings: () => productivity.data.notification, onError: historyError });
   notifications.start();
   void notifications.recover(workbench.data.events).catch(historyError);
+  ipcMain.handle('state:warnings', () => {
+    const warnings = [workbench, productivity, cmdHistory, syncPlanner, devsync, transfers]
+      .map((service) => service.stateFile.warning).filter(Boolean);
+    if (snippetsFile.warning) warnings.push(snippetsFile.warning);
+    if (transfers.staging.journal.loadError) warnings.push({ file: 'transfers.json.staging.json', locked: true });
+    if (store.info().migrationError) warnings.push({ file: 'servers.json', locked: true });
+    return warnings;
+  });
+  ipcMain.handle('state:folder', wrap(async () => {
+    const error = await require('electron').shell.openPath(app.getPath('userData'));
+    if (error) throw new Error(error);
+    return true;
+  }));
   const manifestCaptures = new Set();
   ipcMain.handle('workbench:request', wrap(async (req) => {
     if (req?.operation === 'sourceGet') return sources.info(req.serverId);
@@ -949,6 +921,14 @@ function registerIpc() {
     return workbench.request(req || {});
   }));
   // 定时计划 tick：每 15 秒检查时间窗（按各服务器本地时间）；无启用的计划时零开销
+  const tickQueues = () => {
+    void workbench.recoverLaunches().then(() => workbench.queue.tickAll()).catch((error) => logError('task-queue', error));
+  };
+  const queueTimer = setInterval(tickQueues, 5000);
+  queueTimer.unref?.(); backgroundTimers.push(queueTimer); tickQueues();
+  const checkSlurm = () => { void workbench.slurm.pollAll().catch((error) => logError('slurm', error)); };
+  const slurmTimer = setInterval(checkSlurm, 30000);
+  slurmTimer.unref?.(); backgroundTimers.push(slurmTimer); checkSlurm();
   const scheduleTimer = setInterval(() => { void workbench.tickSchedules().catch(() => {}); }, 15000);
   scheduleTimer.unref?.();
   backgroundTimers.push(scheduleTimer);

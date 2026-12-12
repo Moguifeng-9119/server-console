@@ -71,6 +71,15 @@ class ResearchDatabase {
     this.db.prepare('INSERT INTO research_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(runId, value.serverId, value.workspaceId || null, value.taskId || null, redact(value.name), command, value.cwd, value.gpu, JSON.stringify(redact(value.parameters)), value.totalSteps || null, value.status, value.startedAt || null, null, null, now, now, null);
     return this.record(runId);
   }
+  abortUnsent({ id: runId, serverId, taskId }) {
+    const row = this.db.prepare('SELECT server_id,task_id,status FROM research_runs WHERE id=?').get(id.parse(runId));
+    if (!row) return false;
+    if (row.server_id !== serverId || row.task_id !== taskId || !['starting', 'stopped'].includes(row.status)) {
+      throw new Error('Pending launch does not match an unsent run');
+    }
+    if (row.status === 'starting') this.update({ id: runId, status: 'stopped', error: 'Stopped before launch' });
+    return true;
+  }
   update(input) {
     const run = this.record(input.id), next = status.parse(input.status);
     if (terminal.has(run.status) && next !== run.status) throw new Error('A completed run cannot return to an active state');

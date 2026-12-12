@@ -1,6 +1,6 @@
 # Localization status
 
-The README has ten substantive language pages with the same navigation on each page. Detailed recovery and development guides are available in [English](USER-GUIDE.md) and [Simplified Chinese](USER-GUIDE.zh-CN.md).
+The ten README pages share a language switcher. Guide, release, contribution and validation links use each page's language. The embedded walkthrough links to both GIF and WebM. Run `node scripts/gen-readmes.cjs` to verify local links and `npm run test:previews` to check the light palette and the animation frames. Detailed recovery and development guides are available in [English](USER-GUIDE.md) and [Simplified Chinese](USER-GUIDE.zh-CN.md).
 
 The application retains English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Spanish, French, German, Russian and Brazilian Portuguese. The ten catalogs share the same leaf keys and interpolation parameters. Run `npm test` to check the current set. Previously, eight locales had only 153 keys relative to 604 English keys. Importer, files, relay, parallel commands, config notices and text editing use the locale resources instead of hardcoded Chinese business labels. In 0.12.2, native tray/dialog and backend business messages share the same catalogs; technical remote diagnostics retain their original text.
 

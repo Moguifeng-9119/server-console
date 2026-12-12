@@ -1,9 +1,9 @@
 # Usage and recovery guide
 
-For v0.18 experiment workspaces, task/log workflows, Slurm, diagnostics,
+For experiment workspaces, task/log workflows, Slurm, diagnostics,
 configuration migration and optional notifications, see the
 [workbench guide](WORKBENCH-GUIDE.md). The
-[current validation ledger](VALIDATION-0.18.0.md) distinguishes implemented tools,
+[current validation ledger](VALIDATION-0.22.0.md) distinguishes implemented tools,
 real-host acceptance and pending platform coverage.
 
 ## Monitoring history (0.13.0)
@@ -75,7 +75,16 @@ Old persisted tasks without execution inputs are paused with a recovery explanat
 
 File checkboxes support Space; file-open and actions buttons support Enter. Sorting and load-more controls are buttons. The pane separator supports arrow keys and Home. Dialogs trap Tab/Shift+Tab, close with Escape and restore focus. In relay folder creation, the first Escape closes the inline input and the next closes the dialog.
 
-Unsaved text protects close and navigation. Reloading asks before discarding a draft. Editing and reload controls are disabled during save. Terminal selection and session closing use separate buttons. Ctrl/Cmd+K opens commands when navigation is available.
+See [remote editing and log search](WORKBENCH-GUIDE.md#remote-files-and-log-search) for save limits and large files. Unsaved text protects close and navigation. Reloading asks before discarding a draft. Editing and reload controls are disabled during save. Terminal selection and session closing use separate buttons. Ctrl/Cmd+K opens commands when navigation is available.
+
+## Local recovery notices
+
+If the app cannot parse a saved list, the notice names the private backup
+containing the original bytes. Use **Open data folder** to locate it. Treat
+the file as sensitive. Exit the app before restoring an older copy. An
+unreadable file, an unsupported newer schema or a failed backup leaves the
+affected store locked. Check permissions and free space before restarting.
+Review the state of remote tasks directly before launching replacements.
 
 ## Troubleshooting
 

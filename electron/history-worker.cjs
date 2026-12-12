@@ -28,6 +28,7 @@ parentPort.on('message', ({ id, method, payload }) => {
       case 'runCreate': data = db.research.create(payload); break;
       case 'runGet': data = db.research.get(payload.id); break;
       case 'runList': data = db.research.list(payload); break;
+      case 'runAbortUnsent': data = db.research.abortUnsent(payload); break;
       case 'runUpdate': data = db.research.update(payload); break;
       case 'runAppend': data = db.research.append(payload); break;
       case 'runDiagnose': data = db.research.diagnose(payload); break;

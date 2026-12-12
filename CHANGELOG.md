@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.0 — 2026-12-12
+
+- Open remote text in an on-demand editor with syntax highlighting, find and replace, a side-by-side diff and conflict checks before saving.
+- Browse large logs over SFTP in bounded pages. Search across page boundaries in a worker and jump to the matching byte.
+- Queue personal SSH tasks per host. Reconnect to the recorded runner before advancing, and pause on a failed task by default.
+- Review Slurm scripts before submission, track the scheduler's response and confirm an individual cancellation for the current account.
+- Preserve malformed local records, protect newer formats and show recovery notices without exposing saved commands.
+- Apply directory exclusions to watched and scanned changes. Reject excessive patterns explicitly and bound wildcard matching.
+- Regenerate the light screenshots and walkthrough from the new interface.
+
+[Release notes](docs/RELEASE-v0.22.0.md) · [Validation](docs/VALIDATION-0.22.0.md)
+
 ## 0.21.0 — 2026-12-12
 
 - Select direct SSH or a persistent collector per server and keep resource history, alerts and usage linked to that source.

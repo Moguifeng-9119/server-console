@@ -41,6 +41,31 @@ class TransferStaging {
     this.manager.saveSoon();
   }
 
+  // An editor stage is created exclusively and carries no resumable state.
+  // Pin it before the first write. Only a crashed or failed cleanup needs GC.
+  async beginEdit(serverId, connection, target, path, taskId) {
+    const endpoint = this.endpointIdentity(serverId, connection);
+    const check = () => {
+      if (endpoint !== this.endpointIdentity(serverId)) throw new Error('Server identity changed during save');
+    };
+    check();
+    const key = this.journal.key({ taskId, side: 'remote', serverId, path });
+    this.busy.add(key);
+    try {
+      const entry = await this.journal.registerEdit({ taskId, serverId, endpoint, target, path });
+      return {
+        check,
+        finish: async (removed) => {
+          try {
+            // Failed journal cleanup can retry after restart. A rename which
+            // already completed is still a successful save.
+            if (removed) await this.journal.forget(entry).catch((error) => { this.journal.error = error.message; });
+          } finally { this.busy.delete(key); }
+        },
+      };
+    } catch (error) { this.busy.delete(key); throw error; }
+  }
+
   async unstage(task, key, staged) {
     const entry = this.journal.list().find((e) => e.taskId === task.id && e.path === staged);
     if (entry) await this.journal.forget(entry);
@@ -119,7 +144,7 @@ class TransferStaging {
     if (this.journal.error) return;
     for (const entry of this.journal.list()) {
       const task = this.manager.tasks.get(entry.taskId);
-      if (entry.disposition !== 'cleanup' || task?._gate || task?._cleaning) continue;
+      if (entry.disposition !== 'cleanup' || task?._gate || task?._cleaning || this.busy.has(this.journal.key(entry))) continue;
       if (localOnly && entry.side !== 'local') continue;
       if (serverId && (entry.side !== 'remote' || entry.serverId !== serverId)) continue;
       const key = this.journal.key(entry);

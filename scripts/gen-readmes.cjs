@@ -16,6 +16,7 @@ const LANGS = [
   { code: 'pt-BR', file: 'README.pt-BR.md', name: 'Português (Brasil)' },
 ];
 
+const version = require('../package.json').version;
 const nav = LANGS.map(({ name, file }) => '[' + name + '](' + file + ')').join(' | ');
 const fixNav = process.argv.includes('--write-nav');
 const problems = [];
@@ -33,7 +34,10 @@ for (const { file } of LANGS) {
     const local = path.resolve(ROOT, ref.split('#')[0]);
     if (!local.startsWith(ROOT + path.sep) || !fs.existsSync(local)) problems.push(file + ' references missing ' + ref);
   }
-  if (!source.includes('(assets/demo/workflow.gif)') || !source.includes('(assets/screenshots/')) problems.push(file + ' lacks the light preview');
+  for (const link of ['assets/demo/workflow.gif', 'assets/demo/workflow.webm', 'assets/screenshots/editor.png', 'assets/screenshots/queue.png',
+    'docs/VALIDATION-' + version + '.md', 'docs/RELEASE-v' + version + '.md']) {
+    if (!source.includes('(' + link + ')')) problems.push(file + ' lacks ' + link);
+  }
 }
 if (problems.length) throw new Error(problems.join('\n'));
 console.log('Checked all ' + LANGS.length + ' localized README files.');

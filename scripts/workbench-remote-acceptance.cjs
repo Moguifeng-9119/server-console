@@ -58,6 +58,30 @@ async function main() {
         await manager.pollLog(watcher.id); const repeated = await history.request('runMetrics', { runId: task.remoteId, name: 'loss', axis: 'step' }); assert.equal(repeated.total, 3);
         item.research = { runPersisted: true, metricPoints: repeated.total, duplicatePoints: 0, syntheticNanOomEvidence: true };
         pass('real SSH task logs persist independent Run, curves and synthetic NaN/OOM evidence without duplicates');
+        const jobs = [];
+        for (const code of [0, 3, 0]) {
+          const entry = await manager.request({ operation: 'taskSave', serverId: host.cfg.id, name: 'Queue check ' + code,
+            cwd: '~', command: 'printf "QUEUE_CHECK_' + code + '\\n"; exit ' + code });
+          jobs.push(entry.id);
+        }
+        const added = await manager.request({ operation: 'queueChange', serverId: host.cfg.id, action: 'add', ids: jobs, revision: 0 });
+        await manager.request({ operation: 'queueChange', serverId: host.cfg.id, action: 'run', revision: added.revision });
+        const queueDeadline = Date.now() + 35000;
+        while (!manager.queue.list(host.cfg.id).paused && Date.now() < queueDeadline) {
+          await manager.queue.tick(host.cfg.id);
+          await sleep(350);
+        }
+        const pending = manager.queue.list(host.cfg.id);
+        const statuses = jobs.map((id) => manager.task(id));
+        assert.deepEqual(statuses.map((job) => job.status), ['succeeded', 'failed', 'saved']);
+        assert.equal(pending.reason, 'failed'); assert.deepEqual(pending.ids, [jobs[2]]);
+        assert(!statuses[2].remoteId); assert.notEqual(statuses[0].remoteId, statuses[1].remoteId);
+        for (const job of statuses.slice(0, 2)) {
+          const stored = await history.request('runGet', { id: job.remoteId });
+          assert.equal(stored.exitCode, job.exitCode);
+        }
+        item.queue = { exitCodes: statuses.map((entry) => entry.exitCode ?? null), reason: pending.reason };
+        pass('personal queue starts the second task on exit 0, pauses on exit 3 and leaves the third unsent');
         const manifest = await require('../electron/reproducibility.cjs').collectManifest({ run, dataIdentifier: 'acceptance',
           exec: (cmd, timeout) => manager.exec(host.cfg.id, cmd, timeout) });
         const record = await history.request('runManifestSave', { runId: run.id, manifest });
@@ -82,10 +106,16 @@ async function main() {
       } catch (error) { item.error = String(error.message || error).slice(0, 500); console.error('FAIL ' + host.alias + ': ' + item.error); }
       finally {
         scheduler?.stop();
-        if (task?.remoteId && /^[a-f0-9-]{36}$/.test(task.remoteId) && ['failed', 'succeeded'].includes(task.status)) {
+        const cleaned = [];
+        for (const task of manager.data.tasks) {
+          if (!/^[a-f0-9-]{36}$/.test(task.remoteId) || !['failed', 'succeeded'].includes(task.status)) continue;
           const owned = '"$HOME"/.local/state/serverconsole/tasks/' + quote(task.remoteId);
           const result = await conn.exec('rm -f -- ' + ['runner.sh', 'output.log', 'exit.code', 'exit.tmp', 'runner.pid', 'runner.start'].map((name) => owned + '/' + name).join(' ') + '; rmdir -- ' + owned).catch(() => null);
-          item.ownedTaskRemoved = result?.code === 0;
+          cleaned.push(result?.code === 0);
+        }
+        if (cleaned.length) {
+          item.ownedTaskRemoved = cleaned.every(Boolean); item.cleanedTasks = cleaned.filter(Boolean).length;
+          if (!item.ownedTaskRemoved) item.passed = false;
         }
         manager.close(); await history.close(); pool.remove(host.cfg.id);
       }

@@ -1,0 +1,64 @@
+.jobs { min-width: 0; overflow-wrap: anywhere; }
+.jobs :is(button, label, summary) { white-space: normal; overflow-wrap: anywhere; }
+.jobs .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 33px; max-width: 100%; line-height: 1.35; padding: 6px 12px; }
+.job-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.jobs .job-header h2 { margin: 0; }
+.job-header .btn svg, .jobs .btn svg { flex-shrink: 0; }
+.jobs .workcenter-create { margin-top: 14px; }
+.jobs .schedule-row { margin: 0; min-width: 0; border: 0; border-top: 1px solid var(--border); padding-inline: 0; }
+.jobs .day-picker { flex-wrap: wrap; }
+.jobs .day-picker button { min-height: 30px; }
+.jobs .task-card { display: flex; flex-direction: column; align-items: stretch; }
+.jobs .task-card h2 { flex-wrap: wrap; margin-bottom: 4px; }
+.jobs .task-card > .workcenter-actions { margin-top: auto; }
+.jobs .task-card .mono { color: var(--text-dim); margin: 6px 0 0; font-size: 12px; }
+.jobs pre, .workcenter .jobs pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  background: var(--bg-elev2); padding: 12px; line-height: 1.55; max-height: 15em;
+  overflow: auto; font: 12px/1.55 var(--font-mono); border-radius: 10px;
+}
+.jobs .note { font-size: 13px; color: var(--text-dim); line-height: 1.6; }
+.job-count, .job-status {
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px;
+  font-weight: 500; font-variant-numeric: tabular-nums; background: var(--bg-elev2);
+  color: var(--text-dim); border-radius: 18px; min-height: 24px; padding: 3px 10px;
+}
+.job-count { min-width: 24px; padding-inline: 7px; }
+.task-card .job-status { margin-left: auto; }
+.jobs .job-status[data-state="failed"], .job-error, .jobs [role="alert"] { color: var(--crit); }
+.jobs .job-status[data-state="unknown"] { color: var(--warn); }
+.jobs .job-status[data-state="running"] { background: var(--text); color: var(--accent-ink); }
+.jobs .job-policy { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 12px 0; }
+.jobs .job-policy input { width: 16px; height: 16px; min-height: 16px; accent-color: var(--text); }
+.job-order { list-style: none; padding: 0; margin: 0; }
+.job-order li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; border-top: 1px solid var(--border); padding-block: 18px; }
+.job-order .job-header { min-height: 24px; font-size: 14px; }
+.job-order .workcenter-actions { gap: 6px; }
+.jobs .workcenter-form { grid-template-columns: repeat(auto-fit, minmax(min(178px,100%),1fr)); }
+.jobs .workcenter-form label { display: grid; gap: 6px; font-size: 12px; color: var(--text-dim); min-width: 0; }
+.jobs .workcenter-form label.check { display: flex; }
+.jobs .workcenter-form :is(input:not([type="checkbox"]),textarea) { min-width: 0; width: 100%; color: var(--text); background: var(--bg-elev); border: 1px solid var(--edge); border-radius: 9px; padding: 8px 10px; }
+.jobs .workcenter-form textarea { font: 12px/1.6 var(--font-mono); }
+.jobs .workcenter-form [aria-invalid="true"] { border-color: var(--crit); }
+.jobs small[role="alert"] { font-size: 12px; }
+.jobs .workcenter-actions { gap: 8px; }
+.jobs .workcenter-actions .btn { min-height: 32px; padding-inline: 10px; }
+.jobs .workcenter-table { max-height: 40vh; overscroll-behavior: contain; margin: 10px 0; }
+.jobs .workcenter-table thead { position: sticky; top: 0; background: var(--bg-elev); z-index: 1; }
+.jobs .workcenter-table td { min-width: 66px; }
+.slurm-receipts { display: grid; gap: 12px; }
+.slurm-receipts .job-header { justify-content: flex-start; }
+.slurm-receipts .job-header .job-status { margin-left: auto; }
+.slurm-receipts .note { margin: 0; }
+.slurm-receipts > div { padding-top: 12px; border-top: 1px solid var(--border); }
+.slurm-receipts .job-header + .note { margin-block: 6px; }
+.sheet-body.jobs .workcenter-form { grid-template-columns: repeat(2, minmax(0,1fr)); }
+@container sheet (max-width: 494px) {
+  .sheet-body.jobs .workcenter-form { grid-template-columns: minmax(0,1fr); }
+}
+.slurm-script { border-top: 1px solid var(--edge); padding-top: 14px; margin-top: 16px; scroll-margin-block: 18px; }
+.slurm-script pre { max-height: 40vh; margin: 0 0 14px; border: 1px solid var(--edge); background: var(--bg-elev); }
+.sheet-body .job-order pre { background: var(--bg-elev); border: 1px solid var(--edge); }
+.job-order .job-count { background: var(--text); color: var(--accent-ink); }
+.sheet-body.jobs .job-status:not([data-state="running"]) { background: var(--accent-soft); }
+.sheet-body.jobs .job-header > .btn, .sheet-body.jobs .btn.primary { min-height: 36px; }

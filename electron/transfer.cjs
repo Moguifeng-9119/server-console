@@ -1,4 +1,5 @@
 const lang = require('./lang.cjs');
+const { StateFile, validTransfers } = require('./state-file.cjs');
 const { DirectResources, keyCommand } = require('./direct-resources.cjs');
 // 传输引擎：多任务队列 + 任务级并发 + 进度/速度 + 暂停/取消 + 断点续传
 // 支持：upload（本地→远程）、download（远程→本地，先写 .scpart 完成后改名）、
@@ -187,6 +188,7 @@ class TransferManager {
     this.getConn = getConn;
     this.retainGroup = retainGroup;
     this.storeFile = storeFile || null;
+    this.stateFile = new StateFile(this.storeFile);
     this.notify = typeof notify === 'function' ? notify : null; // 任务完成/失败系统通知回调
     this.knownHostsLine = typeof knownHostsLine === 'function' ? knownHostsLine : null;
     this.maxConcurrent = DEFAULT_CONCURRENCY;
@@ -363,7 +365,7 @@ class TransferManager {
   }
 
   async _persistNow() {
-    if (!this.storeFile) return false;
+    if (!this.storeFile || this.stateFile.warning?.locked) return false;
     if (this._writePromise) {
       this._dirty = true;
       return this._writePromise;
@@ -402,22 +404,16 @@ class TransferManager {
   }
 
   _load() {
-    if (!this.storeFile) return;
-    try {
-      const arr = JSON.parse(fs.readFileSync(this.storeFile, 'utf8'));
-      const kinds = ['upload', 'download', 'relay'];
-      for (const record of arr) {
-        const t = migrateTask(record);
-        // 版本兼容/坏数据防护：缺关键字段的条目直接丢弃
-        if (!t || !kinds.includes(t.kind) || typeof t.id !== 'string') continue;
-        t.speed = 0;
-        this.tasks.set(t.id, t);
-      }
-      // 加载后立即裁剪并异步落盘：把历史累积的超大文件一次性瘦身
-      if (this._prune()) this._persistNow();
-    } catch {
-      /* ignore */
+    const saved = this.stateFile.load(validTransfers);
+    if (!saved) {
+      if (this.stateFile.warning?.locked) this.persistenceError = 'Transfer recovery data is read-only';
+      return;
     }
+    for (const record of saved) {
+      const task = migrateTask(record);
+      this.tasks.set(task.id, task);
+    }
+    if (this._prune()) void this._persistNow();
   }
 
   list() {
@@ -513,6 +509,7 @@ class TransferManager {
   }
 
   addMany(jobs) {
+    this.stateFile.assertWritable();
     const out = jobs.map((j) => this._add(j));
     this._prune();
     return out;
@@ -1321,6 +1318,7 @@ class TransferManager {
   // 续传/重试：reset=true 则从头来（不做远程删除——offset=0 时 'w' flag 会整文件覆盖，
   // 先删后传反而会在重传失败时丢掉目标端已有文件）
   resume(id, reset = false) {
+    this.stateFile.assertWritable();
     const t = this.tasks.get(id);
     if (!t) return false;
     if (!canResume(t)) return false;

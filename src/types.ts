@@ -230,7 +230,11 @@ export interface IpcResult<T> {
   ok: boolean;
   data?: T;
   error?: string;
+  code?: 'TEXT_CHANGED' | 'TEXT_ENCODING';
 }
+
+export type LogSnapshot = { size: number; mtime: number; prefix: string };
+export type LogChunk = { raw: Uint8Array; start: number; offset: number; end: number; snapshot: LogSnapshot; currentSize: number };
 
 // 已信任的主机指纹（TOFU 信任库条目）
 export interface TrustedHost {

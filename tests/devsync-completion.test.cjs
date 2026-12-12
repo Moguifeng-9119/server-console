@@ -27,6 +27,21 @@ describe('save-and-upload completion state', () => {
     manager.pickOnce(pair.id);
     expect([...tasks.values()].map((t) => t.name)).toEqual(['run.py']);
   });
+  it('keeps rules beyond the sixteenth and applies directory rules equally to watch and scan', async () => {
+    const { manager, directory, pair, tasks } = setup();
+    const excludes = ['pairs.json', ...Array.from({ length: 16 }, (_, index) => 'generated' + index), 'src/private'];
+    const privateFile = path.join(directory, 'src', 'private', 'config.json');
+    fs.mkdirSync(path.dirname(privateFile), { recursive: true });
+    fs.writeFileSync(privateFile, 'excluded');
+    expect(manager.save({ ...pair, excludes }).excludes).toEqual(excludes);
+    manager._handleChange(pair.id, privateFile);
+    await manager._flush(pair.id);
+    manager.pickOnce(pair.id);
+    expect([...tasks.values()].map((task) => task.name)).toEqual(['run.py']);
+    expect(() => manager.save({ ...pair, excludes: Array(101).fill('a') })).toThrow(/100/);
+    expect(() => manager.save({ ...pair, excludes: ['b'.repeat(201)] })).toThrow(/200/);
+    expect(manager.pairs[0].excludes).toEqual(excludes);
+  });
   it('retries only the file locked during stat and keeps its latest contents', async () => {
     const { manager, directory, pair, tasks } = setup();
     const file = path.join(directory, 'run.py'), other = path.join(directory, 'another.py');

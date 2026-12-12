@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[다운로드](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
+[다운로드](https://github.com/Moguifeng-9119/server-console/releases/latest) · [문제 신고](https://github.com/Moguifeng-9119/server-console/issues) · [변경 이력](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
 ![MIT](https://img.shields.io/badge/license-MIT-252525)
@@ -16,9 +16,13 @@
 
 ![사용 방법 보기](assets/demo/workflow.gif)
 
+[WebM 데모 보기](assets/demo/workflow.webm)
+
 </details>
 
-## 0.21.0 변경 사항
+## 0.22.0 변경 사항
+
+- [원격 편집기](assets/screenshots/editor.png)에서 YAML, JSON, Python 변경 사항을 비교하고 대용량 로그를 블록 단위로 검색하세요. [개인 대기열](assets/screenshots/queue.png)에서 순서를 바꾸고 Slurm 스크립트 미리 보기, 제출, 상태 확인 및 본인의 단일 작업 취소를 할 수 있습니다.
 
 - 모니터링 소스에서 SSH 직접 연결 또는 [상시 수집기](docs/HEADLESS-MONITOR.md)를 선택합니다. 알림에서 웹훅과 Feishu의 [전송 기록](assets/screenshots/deliveries.png)을 확인하세요.
 
@@ -36,13 +40,13 @@
 
 - 기록 범위는 30분, 1시간, 12시간, 1일, 1주입니다. GPU 비교, 디스크·네트워크, 내보내기와 이벤트 표시를 지원합니다. 원본 24시간, 분 집계 30일 후 자동 정리합니다.
 
-- 작업 카드, 증분 학습 로그, GPU 가용 알림, 규칙, 컨테이너, 서비스 터널을 제공합니다. Slurm 작업·상세·로그는 읽기 전용이며 호스트 지원이 필요합니다.
+- 작업 카드, 증분 학습 로그, GPU 가용 알림, 규칙, 컨테이너, 서비스 터널을 제공합니다.
 
 - 동기화 전 변경과 제외 규칙을 검토합니다. 저장 후 업로드는 대기·업로드·성공·실패를 구별하며 완료 후에만 성공 시간을 갱신합니다.
 
 - 진단과 자격 증명 없는 설정 백업으로 복구·이전을 돕습니다. HTTPS Webhook은 기본 비활성입니다. 별도 실행하는 헤드리스 수집기는 데스크톱 종료 후에도 기록을 저장합니다.
 
-[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.22.0 릴리스 노트](docs/RELEASE-v0.22.0.md) · [검증 결과](docs/VALIDATION-0.22.0.md) · [작업 공간 및 도구](docs/WORKBENCH-GUIDE.md)
 
 ## 시작하기
 
@@ -50,7 +54,7 @@ Release에 첨부된 패키지를 선택하세요. Windows는 서명되지 않�
 
 SSH를 추가하거나 가져오고 지문을 확인한 뒤 개요 또는 작업대를 엽니다. GPU는 nvidia-smi, 시스템은 Linux /proc가 필요합니다. 여유 메모리는 예약이 아닙니다.
 
-[Detailed usage and recovery](docs/USER-GUIDE.md) · [Security](SECURITY.md) · [Headless collector](docs/HEADLESS-MONITOR.md)
+[사용 및 복구 방법](docs/USER-GUIDE.md) · [보안](SECURITY.md) · [상시 수집기](docs/HEADLESS-MONITOR.md)
 
 ## 개발
 
@@ -67,7 +71,7 @@ npm run dev
 npm run electron:dev
 ```
 
-React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [Architecture](docs/ARCHITECTURE.md)
+React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [아키텍처](docs/ARCHITECTURE.md)
 
 ```sh
 npm run lint
@@ -77,13 +81,16 @@ npm run smoke
 npm run build
 npm run test:ui
 npm run test:workflow
+npm run test:editor
+npm run test:orchestration
+npm run test:previews
 ```
 
 ## 검증 범위
 
 검증 기록에는 실제 SSH 연결, 데스크톱 패키지 및 모의 호스트 10대의 테스트 결과와 장비 및 검증 범위가 나와 있습니다.
 
-[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[현재 버전 검증 기록](docs/VALIDATION-0.22.0.md) · [패키징 절차](.github/workflows/package.yml) · [성능 측정 방법](docs/BENCHMARKS.md)
 
 ## 언어와 가이드
 
@@ -91,4 +98,4 @@ npm run test:workflow
 
 [실험](assets/screenshots/experiments.png) · [모니터링 기록](assets/screenshots/history.png) · [설정](assets/screenshots/settings-en.png) · [모든 스크린샷](assets/screenshots/)
 
-[Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[언어 지원](docs/LOCALIZATION.md) · [기여 방법](CONTRIBUTING.md) · [MIT](LICENSE)

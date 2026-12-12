@@ -1,18 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { StateFile, validSyncRuns } = require('./state-file.cjs');
 
 const { safeRelative, windowsName, transferEntries } = require('./transfer-paths.cjs');
-function exclusion(patterns) {
-  if (!Array.isArray(patterns) || patterns.length > 100) throw new Error('At most 100 exclusion patterns are allowed');
-  const expressions = patterns.map((pattern) => {
-    if (typeof pattern !== 'string' || pattern.length > 200 || pattern.includes('..')) throw new Error('Invalid exclusion pattern');
-    const clean = pattern.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    const source = clean.split('**').map((segment) => segment.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*');
-    return new RegExp(`(?:^|/)${source}(?:/|$)`);
-  });
-  return (relative) => expressions.some((expression) => expression.test(relative));
-}
+const { exclusion } = require('./sync-excludes.cjs');
 const same = (a, b) => a && b && a.type === b.type && a.size === b.size && Math.abs(a.mtime - b.mtime) < 1500;
 const endpoint = (cfg) => JSON.stringify([cfg.host, cfg.port || 22, cfg.username, cfg.proxyJump || '']);
 const exact = (a, b) => a && b && a.type === b.type && a.size === b.size && Math.abs(a.mtime - b.mtime) < 1;
@@ -23,20 +15,22 @@ class SyncPlanner {
     this.file = path.join(directory, 'sync-runs.json');
     this.getConnection = getConnection; this.getServers = getServers; this.transfers = transfers; this.now = now;
     this.plans = new Map(); this.runs = []; this.working = false; this.platform = platform; this.maxEntries = maxEntries;
-    if (fs.existsSync(this.file)) {
-      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      if (!Array.isArray(saved)) throw new Error('Invalid sync recovery journal');
+    this.stateFile = new StateFile(this.file);
+    const saved = this.stateFile.load(validSyncRuns);
+    if (saved) {
       const liveTasks = new Map(this.transfers.list().map((task) => [task.id, task.status]));
       const active = (run) => ['copying', 'deleting'].includes(run.status) || run.preparing || (run.taskIds || []).some((id) => liveTasks.has(id) && !['done', 'error', 'canceled'].includes(liveTasks.get(id)));
       this.runs = saved.filter(active).concat(saved.filter((run) => !active(run)).slice(-30));
       for (const run of this.runs) if (run.preparing) { run.status = 'error'; run.error = 'Sync preparation was interrupted; create a new preview. Deletions were not started.'; }
     }
-    this.timer = setInterval(() => { void this.tick(); }, 1000); this.timer.unref?.();
+    this.timer = setInterval(() => {
+      void this.tick().catch((error) => { this.saveError = String(error.message || error); });
+    }, 1000);
+    this.timer.unref?.();
   }
   save() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file + '.tmp', JSON.stringify(this.runs), { mode: 0o600 });
-    fs.renameSync(this.file + '.tmp', this.file);
+    try { this.stateFile.write(this.runs); this.saveError = ''; }
+    catch (error) { this.saveError = String(error.message || error); throw error; }
   }
   cfg(id) { const cfg = this.getServers().find((item) => item.id === id); if (!cfg) throw new Error('Server no longer exists'); return cfg; }
   async scan(request) {
@@ -106,6 +100,7 @@ class SyncPlanner {
     return plan;
   }
   async apply(planId) {
+    this.stateFile.assertWritable();
     const stored = this.plans.get(planId);
     if (!stored || this.now() - stored.plan.createdAt > 600000) throw new Error('Sync preview expired; preview again');
     const { plan } = stored, fresh = await this.scan(plan);
@@ -117,7 +112,9 @@ class SyncPlanner {
       run.identity === stored.identity && (plan.direction === 'upload' || run.plan.direction === 'upload') && remoteOverlap(run.plan.remoteDir, plan.remoteDir)))) throw new Error('Another sync is active for an overlapping directory');
     const run = { id: plan.id, serverId: plan.serverId, status: 'copying', preparing: true, createdAt: this.now(), taskIds: [], copies: [], deleted: 0, plan, identity: stored.identity,
       deletions: plan.changes.filter((item) => item.action === 'delete').map((item) => ({ ...item, expected: (plan.direction === 'upload' ? fresh.remote : fresh.local).get(item.path) })) };
-    this.runs = this.runs.filter(stillWriting).concat(this.runs.filter((item) => !stillWriting(item)).slice(-20), run); this.save();
+    const next = this.runs.filter(stillWriting).concat(this.runs.filter((item) => !stillWriting(item)).slice(-20), run);
+    this.stateFile.write(next);
+    this.runs = next;
     try {
       for (const item of plan.changes.filter((change) => change.action !== 'delete')) {
         const local = path.join(plan.localDir, ...safeRelative(item.path).split('/')), remote = path.posix.join(plan.remoteDir, item.path);
@@ -168,6 +165,7 @@ class SyncPlanner {
   async tick() {
     if (this.working) return; this.working = true;
     try {
+      if (this.saveError) this.save();
       for (const run of this.runs.filter((item) => ['copying', 'deleting'].includes(item.status))) {
         if (run.preparing) continue;
         try {
@@ -204,6 +202,6 @@ class SyncPlanner {
       }
     } finally { this.working = false; }
   }
-  close() { clearInterval(this.timer); this.save(); }
+  close() { clearInterval(this.timer); if (!this.stateFile.warning?.locked) this.save(); }
 }
 module.exports = { SyncPlanner, safeRelative, exclusion };

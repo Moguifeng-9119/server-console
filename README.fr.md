@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[Télécharger](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
+[Télécharger](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Signaler un problème](https://github.com/Moguifeng-9119/server-console/issues) · [Historique des modifications](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
 ![MIT](https://img.shields.io/badge/license-MIT-252525)
@@ -16,9 +16,13 @@
 
 ![Voir la démonstration](assets/demo/workflow.gif)
 
+[Voir la démo WebM](assets/demo/workflow.webm)
+
 </details>
 
-## Nouveautés de 0.21.0
+## Nouveautés de 0.22.0
+
+- Comparez les modifications YAML, JSON et Python dans l’[éditeur distant](assets/screenshots/editor.png). Recherchez par blocs dans les grands journaux et ordonnez les tâches dans [votre file](assets/screenshots/queue.png). Prévisualisez les scripts Slurm, soumettez et suivez les tâches, puis confirmez l’annulation de vos propres tâches individuelles.
 
 - Choisissez SSH direct ou un [collecteur permanent](docs/HEADLESS-MONITOR.md) comme source. Consultez les [envois](assets/screenshots/deliveries.png) et les tentatives Webhook et Feishu dans les alertes.
 
@@ -36,13 +40,13 @@
 
 - Historique de 30 minutes, 1 heure, 12 heures, 1 jour et 1 semaine, comparaison GPU, disque/réseau, exports et événements. Données brutes conservées 24 heures, synthèses 30 jours, puis nettoyées.
 
-- Tâches, journaux incrémentaux, disponibilité GPU, règles, conteneurs et tunnels. Slurm fournit travaux, détails et journaux en lecture seule si le serveur le permet.
+- Tâches, journaux incrémentaux, disponibilité GPU, règles, conteneurs et tunnels.
 
 - Vérifiez changements et exclusions avant synchronisation. L’envoi à l’enregistrement distingue attente, transfert, réussite et échec ; la date de réussite suit la fin du transfert.
 
 - Diagnostic et sauvegarde de configuration sans identifiants pour récupération et migration. Webhooks HTTPS facultatifs, désactivés par défaut. Collecteur sans interface démarré séparément pour garder l’historique bureau fermé.
 
-[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[Notes de version 0.22.0](docs/RELEASE-v0.22.0.md) · [Validation](docs/VALIDATION-0.22.0.md) · [Espaces de travail et outils](docs/WORKBENCH-GUIDE.md)
 
 ## Démarrage
 
@@ -50,7 +54,7 @@ Choisissez un paquet joint aux Releases. Windows est non signé et SmartScreen p
 
 Ajoutez ou importez SSH, vérifiez l’empreinte, puis ouvrez la vue générale ou l’espace de travail. GPU requiert nvidia-smi, le système Linux /proc. La mémoire libre ne réserve aucune ressource.
 
-[Detailed usage and recovery](docs/USER-GUIDE.md) · [Security](SECURITY.md) · [Headless collector](docs/HEADLESS-MONITOR.md)
+[Utilisation et récupération](docs/USER-GUIDE.md) · [Sécurité](SECURITY.md) · [Collecteur sans interface](docs/HEADLESS-MONITOR.md)
 
 ## Développement
 
@@ -77,13 +81,16 @@ npm run smoke
 npm run build
 npm run test:ui
 npm run test:workflow
+npm run test:editor
+npm run test:orchestration
+npm run test:previews
 ```
 
 ## Validation et portée
 
 Le bilan de validation détaille les essais SSH réels, les paquets de bureau et une simulation de dix serveurs, avec le matériel et les limites des essais.
 
-[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[Validation de cette version](docs/VALIDATION-0.22.0.md) · [Création des paquets](.github/workflows/package.yml) · [Méthode de mesure des performances](docs/BENCHMARKS.md)
 
 ## Langues et guides
 
@@ -91,4 +98,4 @@ L’application et le README sont disponibles en dix langues. Les traductions as
 
 [Expériences](assets/screenshots/experiments.png) · [Historique](assets/screenshots/history.png) · [Réglages](assets/screenshots/settings-en.png) · [Toutes les captures](assets/screenshots/)
 
-[Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[Localisation](docs/LOCALIZATION.md) · [Contribuer](CONTRIBUTING.md) · [MIT](LICENSE)

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { spawnSync } from 'node:child_process';
 import { ResearchDatabase } from '../electron/research-db.cjs';
 import { WorkbenchManager } from '../electron/workbench.cjs';
 import { HistoryDatabase } from '../electron/history-db.cjs';
@@ -18,13 +19,77 @@ function fixture() {
   const manager = new WorkbenchManager({ directory, getServers: () => [{ id: 'host' }], getConnection: () => ({ exec, homePath: async () => '/home/fixture' }), researchRequest: async (method, payload) => {
     if (state.failDb) throw new Error('disk full');
     if (method === 'runAppend' && ++state.batches === state.failBatch) throw new Error('batch disk full');
-    const mapping = { runCreate: 'create', runUpdate: 'update', runGet: 'get', runAppend: 'append', runDelete: 'remove', runDiagnose: 'diagnose' };
+    const mapping = { runAbortUnsent: 'abortUnsent', runCreate: 'create', runUpdate: 'update', runGet: 'get', runAppend: 'append', runDelete: 'remove', runDiagnose: 'diagnose' };
     return db[mapping[method]](['runGet', 'runDelete'].includes(method) ? payload.id : payload);
   } }).init();
   fixtures.push({ directory, manager, sqlite }); return { directory, manager, db, state, exec };
 }
 afterEach(() => { for (const f of fixtures.splice(0)) { f.manager.close(); f.sqlite.close(); fs.rmSync(f.directory, { recursive: true, force: true }); } });
 describe('task to persisted training run', () => {
+  it.each([false, true])('recovers a process crash after SQLite registration, SSH attempted = %s', async (sent) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-interrupted-'));
+    const script = `
+      const { HistoryStore } = require('./electron/history-store.cjs');
+      const { WorkbenchManager } = require('./electron/workbench.cjs');
+      const directory = process.argv[1];
+      const db = new HistoryStore(directory);
+      const manager = new WorkbenchManager({ directory, getServers: () => [{ id: 'host' }],
+        getConnection: async () => ({ exec: async () => { process.exit(43); } }),
+        researchRequest: async (method, payload) => {
+          const value = await db.request(method, payload);
+          if (method === 'runCreate' && process.argv[2] === 'before') process.exit(42);
+          return value;
+        },
+      }).init();
+      (async () => {
+        await manager.request({ operation: 'taskSave', serverId: 'host', command: 'echo test', id: 'one' });
+        const added = manager.queue.change({ action: 'add', id: 'one', revision: 0, serverId: 'host' });
+        manager.queue.change({ action: 'run', revision: added.revision, serverId: 'host' });
+      })();
+    `;
+    const run = spawnSync(process.execPath, ['-e', script, directory, sent ? 'after' : 'before'], { encoding: 'utf8', timeout: 15000 });
+    const { HistoryStore } = await import('../electron/history-store.cjs');
+    const history = new HistoryStore(directory);
+    const exec = vi.fn(async () => ({ code: 0, stdout: '__PENDING__' }));
+    const manager = new WorkbenchManager({ directory, getServers: () => [{ id: 'host' }],
+      getConnection: () => ({ exec, homePath: async () => '/home/demo' }),
+      researchRequest: (method, payload) => history.request(method, payload) }).init();
+    try {
+      expect(run.status, run.error?.message || run.stderr).toBe(sent ? 43 : 42);
+      const id = manager.task('one').pendingLaunch || manager.task('one').remoteId;
+      expect((await history.request('runGet', { id })).status).toBe('starting');
+      expect(manager.queue.list('host').paused).toBe(!sent);
+      await manager.recoverLaunches(); await manager.queue.tickAll();
+      const task = manager.task('one');
+      expect(task.pendingLaunch).toBeUndefined();
+      expect(task.status).toBe(sent ? 'running' : 'saved');
+      expect((await history.request('runGet', { id })).status).toBe(sent ? 'running' : 'stopped');
+      if (sent) {
+        expect(exec).toHaveBeenCalledTimes(1);
+        expect(exec.mock.calls[0][0]).toContain('if test -f');
+      } else expect(exec).not.toHaveBeenCalled();
+    } finally {
+      manager.close(); await history.close(); fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }, 30000);
+  it('pausing during Run registration restores the saved card without sending a command', async () => {
+    const { manager, db, exec } = fixture();
+    const task = await manager.request({ operation: 'taskSave', serverId: 'host', command: 'echo test' });
+    const registration = Promise.withResolvers(), release = Promise.withResolvers();
+    const base = manager.researchRequest;
+    manager.researchRequest = async (op, value) => {
+      const answer = await base(op, value);
+      if (op === 'runCreate') { registration.resolve(answer); await release.promise; }
+      return answer;
+    };
+    const change = (action) => manager.queue.change({ action, serverId: 'host', id: task.id, revision: manager.queue.get('host').revision });
+    change('add'); change('run');
+    const run = await registration.promise;
+    change('pause'); release.resolve();
+    await manager.queue.tick('host');
+    expect(manager.task(task.id).status).toBe('saved'); expect(db.get(run.id).status).toBe('stopped');
+    expect(exec).not.toHaveBeenCalled();
+  });
   it('automatically tracks only the unique owned log instead of an ambiguous reused custom path', async () => {
     const { manager } = fixture();
     const task = await manager.request({ operation: 'taskSave', serverId: 'host', name: 'Append log', cwd: '/work', command: 'train >>train.log', logPath: '/work/train.log' });

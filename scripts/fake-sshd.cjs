@@ -71,8 +71,9 @@ function attachSftp(sftpStream, rootDir) {
   const handles = new Map(); // hex -> { fd?, dir?, done? }
   const replyFail = (reqId, msg) => sftpStream.status(reqId, /ENOENT/.test(msg) ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE, msg);
   const openFlags = (flags) => {
-    const READ = 1, WRITE = 2, APPEND = 4, CREAT = 8, TRUNC = 16;
+    const READ = 1, WRITE = 2, APPEND = 4, CREAT = 8, TRUNC = 16, EXCL = 32;
     if (flags & READ && !(flags & WRITE)) return 'r';
+    if (flags & WRITE && flags & CREAT && flags & EXCL) return 'wx';
     if (flags & WRITE && flags & APPEND) return 'a';
     if (flags & WRITE && flags & CREAT && flags & TRUNC) return 'w';
     if (flags & WRITE && flags & CREAT) return 'w';
@@ -88,7 +89,8 @@ function attachSftp(sftpStream, rootDir) {
   sftpStream.on('REALPATH', (reqId, p) => {
     const abs = realPath(p);
     if (!abs) return replyFail(reqId, 'path escapes root');
-    sftpStream.name(reqId, [{ filename: abs, longname: abs }]);
+    const remote = '/' + path.relative(rootDir, abs).split(path.sep).join('/');
+    sftpStream.name(reqId, [{ filename: remote, longname: remote }]);
   });
 
   sftpStream.on('OPENDIR', async (reqId, p) => {

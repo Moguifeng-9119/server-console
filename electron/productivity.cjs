@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const credentials = require('./store.cjs');
+const { StateFile, validProductivity } = require('./state-file.cjs');
 const { ConfigurationTransaction } = require('./configuration-transaction.cjs');
 
 const quote = (value) => "'" + String(value).replace(/'/g, "'\\''") + "'";
@@ -21,14 +22,15 @@ class ProductivityManager {
     this.file = path.join(directory, 'productivity.json'); this.getServers = getServers; this.getConnection = getConnection;
     this.exportState = exportState; this.importState = importState; this.now = now; this.deliver = deliver;
     this.onImport = onImport;
+    this.stateFile = new StateFile(this.file);
     this.importTransaction = new ConfigurationTransaction(directory);
     /** @type {{ version: number, workspaces: any[], importResults: any[], notification: any }} */
     this.data = { version: 1, workspaces: [], importResults: [], notification: { enabled: false, url: '', types: ['rule-triggered', 'rule-recovered', 'gpu-available', 'task-finished', 'task-stopped', 'log-hit', 'training-anomaly'], cooldownMs: 60000, adapter: 'auto' } };
     this.lastDelivered = new Map(); this.dispatching = new Set(); this.closed = false; this.importing = false;
   }
   init() {
-    if (fs.existsSync(this.file)) {
-      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    const saved = this.stateFile.load(validProductivity);
+    if (saved) {
       if (Array.isArray(saved.workspaces)) this.data.workspaces = saved.workspaces.slice(0, 1000);
       if (Array.isArray(saved.importResults)) this.data.importResults = saved.importResults.slice(0, 20);
       if (saved.notification && typeof saved.notification === 'object') {
@@ -44,10 +46,7 @@ class ProductivityManager {
   persist(value = this.data) {
     const notification = { ...value.notification, url: value.notification.url ?
       credentials.encrypt(value.notification.url) : this.lockedEndpoint || '' };
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temporary = this.file + '.tmp';
-    fs.writeFileSync(temporary, JSON.stringify({ ...value, notification }), { mode: 0o600 });
-    fs.renameSync(temporary, this.file);
+    this.stateFile.write({ ...value, notification });
     if (value.notification.url) this.lockedEndpoint = '';
   }
   commit(value) { if (this.importing) throw new Error('Configuration import is in progress'); this.persist(value); this.data = value; }
@@ -166,6 +165,7 @@ class ProductivityManager {
     for (const key of ['rules', 'watches', 'templates', 'tasks']) if (Array.isArray(state[key])) state[key] = state[key].map((item) => ({ ...item, enabled: false, schedule: undefined }));
     const preview = { servers: servers.length, workspaces: workspaces.length, sections: Object.keys(state), credentialsIncluded: false, applied: false };
     if (!apply) return preview;
+    this.stateFile.assertWritable();
     validId(operationId);
     const committed = this.data.importResults.find((item) => item.operationId === operationId && item.status === 'committed');
     if (committed) return clone(committed);

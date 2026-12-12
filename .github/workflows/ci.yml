@@ -29,6 +29,10 @@ jobs:
       - name: Verify all translated README links and previews
         run: node scripts/gen-readmes.cjs
 
+      - name: Verify light screenshots, icon and animated preview
+        if: runner.os == 'Linux'
+        run: npm run test:previews
+
       - name: 类型检查（src strict + electron checkJs）
         run: npm run typecheck
 
@@ -59,6 +63,12 @@ jobs:
       - name: File, editor, relay and resume workflow checks
         run: npm run test:workflow
 
+      - name: Remote editing, conflict handling and log search
+        run: npm run test:editor
+
+      - name: Personal queues and Slurm submission drawers
+        run: npm run test:orchestration
+
       - name: Window chrome and multilingual layout checks
         run: npm run test:layout
 
@@ -86,6 +96,8 @@ jobs:
           path: |
             test-artifacts/ui
             test-artifacts/workflow
+            test-artifacts/editor
+            test-artifacts/orchestration
             test-artifacts/window-layout
             test-artifacts/languages
             test-artifacts/navigation

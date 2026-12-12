@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[下载](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
+[下载](https://github.com/Moguifeng-9119/server-console/releases/latest) · [反馈问题](https://github.com/Moguifeng-9119/server-console/issues) · [更新日志](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
 ![MIT](https://img.shields.io/badge/license-MIT-252525)
@@ -16,9 +16,13 @@
 
 ![查看操作演示](assets/demo/workflow.gif)
 
+[观看 WebM 演示](assets/demo/workflow.webm)
+
 </details>
 
-## 0.21.0 更新
+## 0.22.0 更新
+
+- 用[远程编辑器](assets/screenshots/editor.png)修改 YAML、JSON 和 Python，保存前并排核对差异。大日志可分块搜索。[个人队列](assets/screenshots/queue.png)支持排序和失败暂停。Slurm 支持预览脚本、提交、跟踪和确认取消自己的单个作业。
 
 - 在工作台的“监控来源”里选择 SSH 直连或[常驻采集器](docs/HEADLESS-MONITOR.md)。在[告警中心](assets/screenshots/deliveries.png)查看 Webhook 和飞书通知的送达、重试与待确认状态。
 
@@ -36,13 +40,13 @@
 
 - 历史支持 30 分钟、1 小时、12 小时、1 天、1 周，提供多卡对比、磁盘与网络指标、导出及任务/告警事件标记。原始数据保留 24 小时，分钟汇总保留 30 天并自动清理。
 
-- 工作台提供任务卡、增量训练日志、GPU 可用提醒、告警规则、容器和服务隧道模板。Slurm 作业、详情和日志为只读功能，是否可用取决于主机环境。
+- 工作台提供任务卡、增量训练日志、GPU 可用提醒、告警规则、容器和服务隧道模板。
 
 - 文件同步先预览变更和排除规则，再确认执行。保存即上传区分排队、上传中、成功和失败，只有传输完成后才更新成功时间。
 
 - 诊断与不含凭据的配置备份用于恢复和迁移。HTTPS Webhook 默认关闭，需主动配置；独立启动的无界面采集器可在桌面关闭后继续保存历史。
 
-[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.22.0 发布说明](docs/RELEASE-v0.22.0.md) · [验证记录](docs/VALIDATION-0.22.0.md) · [工作区与工具指南](docs/WORKBENCH-GUIDE.md)
 
 ## 开始使用
 
@@ -50,7 +54,7 @@
 
 添加或导入 SSH 连接，核对主机指纹，再打开主页或工作台。GPU 监控需要远端 nvidia-smi，系统监控读取 Linux /proc。空闲显存是观测值，不代表预约或独占。
 
-[Detailed usage and recovery](docs/USER-GUIDE.zh-CN.md) · [Security](SECURITY.md) · [Headless collector](docs/HEADLESS-MONITOR.md)
+[使用与恢复指南](docs/USER-GUIDE.zh-CN.md) · [安全说明](SECURITY.md) · [常驻采集器](docs/HEADLESS-MONITOR.md)
 
 ## 开发
 
@@ -67,7 +71,7 @@ npm run dev
 npm run electron:dev
 ```
 
-React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [Architecture](docs/ARCHITECTURE.md)
+React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [架构](docs/ARCHITECTURE.md)
 
 ```sh
 npm run lint
@@ -77,13 +81,16 @@ npm run smoke
 npm run build
 npm run test:ui
 npm run test:workflow
+npm run test:editor
+npm run test:orchestration
+npm run test:previews
 ```
 
 ## 验证与范围
 
 验证记录列出了真机 SSH、桌面安装包和十台模拟主机的测试结果、设备配置与未验证项目。
 
-[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[当前版本验证记录](docs/VALIDATION-0.22.0.md) · [打包流程](.github/workflows/package.yml) · [性能测试方法](docs/BENCHMARKS.md)
 
 ## 语言与指南
 
@@ -91,4 +98,4 @@ npm run test:workflow
 
 [实验看板](assets/screenshots/experiments.png) · [历史监控](assets/screenshots/history-zh.png) · [设置](assets/screenshots/settings.png) · [全部截图](assets/screenshots/)
 
-[Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[语言支持](docs/LOCALIZATION.md) · [参与贡献](CONTRIBUTING.md) · [MIT](LICENSE)

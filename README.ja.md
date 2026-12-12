@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[ダウンロード](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
+[ダウンロード](https://github.com/Moguifeng-9119/server-console/releases/latest) · [問題を報告](https://github.com/Moguifeng-9119/server-console/issues) · [変更履歴](CHANGELOG.md)
 
 ![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
 ![MIT](https://img.shields.io/badge/license-MIT-252525)
@@ -16,9 +16,13 @@
 
 ![操作デモを見る](assets/demo/workflow.gif)
 
+[WebM デモを見る](assets/demo/workflow.webm)
+
 </details>
 
-## 0.21.0 の更新
+## 0.22.0 の更新
+
+- [リモートエディター](assets/screenshots/editor.png)で YAML、JSON、Python の変更を比較し、大きなログを分割検索できます。[個人キュー](assets/screenshots/queue.png)で実行順を調整できます。Slurm スクリプトのプレビュー、送信、状態確認、自分の単一ジョブの取り消しに対応します。
 
 - 監視元を SSH 直接接続または[常駐コレクター](docs/HEADLESS-MONITOR.md)に切り替えられます。アラートで Webhook と Feishu の[配信履歴](assets/screenshots/deliveries.png)を確認できます。
 
@@ -36,13 +40,13 @@
 
 - 履歴は30分・1時間・12時間・1日・1週間。GPU 比較、ディスク・ネットワーク、エクスポート、イベント表示に対応。生データ24時間、分集計30日で自動削除します。
 
-- タスク、増分学習ログ、GPU 空き通知、ルール、コンテナー、サービス転送を利用できます。Slurm はジョブ・詳細・ログの読み取り専用で、ホストの対応が必要です。
+- タスク、増分学習ログ、GPU 空き通知、ルール、コンテナー、サービス転送を利用できます。
 
 - 同期の変更と除外を適用前に確認。保存時アップロードは待機・転送中・成功・失敗を区別し、完了後に成功時刻を更新します。
 
 - 診断と認証情報を含まない設定バックアップで移行を支援。HTTPS Webhook は初期無効。別途起動するヘッドレス収集器はデスクトップ終了後も履歴を保存します。
 
-[0.21.0 release notes](docs/RELEASE-v0.21.0.md) · [Validation](docs/VALIDATION-0.21.0.md) · [Workspaces / tools guide](docs/WORKBENCH-GUIDE.md)
+[0.22.0 リリースノート](docs/RELEASE-v0.22.0.md) · [検証結果](docs/VALIDATION-0.22.0.md) · [ワークスペースとツール](docs/WORKBENCH-GUIDE.md)
 
 ## はじめに
 
@@ -50,7 +54,7 @@ Release に添付されたパッケージを選択。Windows は未署名で Sma
 
 SSH 接続を追加・読み込みし、指紋を確認して概要またはワークベンチを開きます。GPU は nvidia-smi、システムは Linux /proc が必要。空きメモリは予約ではありません。
 
-[Detailed usage and recovery](docs/USER-GUIDE.md) · [Security](SECURITY.md) · [Headless collector](docs/HEADLESS-MONITOR.md)
+[使い方と復旧方法](docs/USER-GUIDE.md) · [セキュリティ](SECURITY.md) · [常駐コレクター](docs/HEADLESS-MONITOR.md)
 
 ## 開発
 
@@ -67,7 +71,7 @@ npm run dev
 npm run electron:dev
 ```
 
-React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [Architecture](docs/ARCHITECTURE.md)
+React 18 · TypeScript · Electron · Vite · ssh2 · SQLite. [package.json](package.json) · [アーキテクチャ](docs/ARCHITECTURE.md)
 
 ```sh
 npm run lint
@@ -77,13 +81,16 @@ npm run smoke
 npm run build
 npm run test:ui
 npm run test:workflow
+npm run test:editor
+npm run test:orchestration
+npm run test:previews
 ```
 
 ## 検証範囲
 
 検証記録には実機 SSH、デスクトップパッケージ、模擬ホスト 10 台のテスト結果、使用機材、検証範囲を掲載しています。
 
-[Current validation ledger](docs/VALIDATION-0.21.0.md) · [Packaging workflow](.github/workflows/package.yml) · [Benchmark methodology](docs/BENCHMARKS.md)
+[現行版の検証記録](docs/VALIDATION-0.22.0.md) · [パッケージ作成](.github/workflows/package.yml) · [ベンチマーク手順](docs/BENCHMARKS.md)
 
 ## 言語とガイド
 
@@ -91,4 +98,4 @@ npm run test:workflow
 
 [実験](assets/screenshots/experiments.png) · [監視履歴](assets/screenshots/history.png) · [設定](assets/screenshots/settings-en.png) · [すべての画面](assets/screenshots/)
 
-[Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[言語対応](docs/LOCALIZATION.md) · [貢献ガイド](CONTRIBUTING.md) · [MIT](LICENSE)

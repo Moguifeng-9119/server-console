@@ -4,7 +4,7 @@ import { Readable, Writable } from 'node:stream';
 import { TransferManager } from '../electron/transfer.cjs';
 import os from 'node:os';
 import path from 'node:path';
-import { SyncPlanner, safeRelative } from '../electron/sync-planner.cjs';
+import { SyncPlanner, safeRelative, exclusion } from '../electron/sync-planner.cjs';
 
 const cleanups = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
@@ -91,6 +91,20 @@ describe('previewed synchronization', () => {
     await f.planner.tick();
     expect(f.planner.list()[0].error).toMatch(/deletion target changed/);
     expect(direction === 'upload' ? f.remote.has('/sync/extra') : fs.existsSync(path.join(f.localDir, 'extra'))).toBe(true);
+  });
+  it('matches nested exclusions without exponential backtracking and treats punctuation literally', () => {
+    const match = exclusion(['**/private/**/d?ta', 'temp?.pt', 'weights[2].bin', 'tmp/**/cache']);
+    for (const file of ['PRIVATE/data', 'run/private/1/data/file', 'tmp/cache/t.txt', 'p/tmp/n/cache/s', 'runs/temp1.pt', 'weights[2].bin']) expect(match(file)).toBe(true);
+    for (const file of ['private/d/ta', 'temp12.pt', 'weights2.bin', 'temp.pt', 'nottmp/cache']) expect(match(file)).toBe(false);
+    const hard = exclusion(['a*'.repeat(90) + 'b', '**/'.repeat(60) + 'b']);
+    expect(hard('a'.repeat(1000))).toBe(false);
+    expect(hard('a/'.repeat(250) + 'b')).toBe(true);
+  });
+  it('preserves root-level and nested ignored files in a mirror preview', async () => {
+    const f = fixture();
+    f.writeLocal('train.py'); f.writeRemote('keep.tmp'); f.writeRemote('old.py');
+    const preview = await f.planner.preview(f.request({ exclude: ['**/*.tmp'], deleteExtraneous: true }));
+    expect(preview.changes.map((item) => item.path)).toEqual(['train.py', 'old.py']);
   });
   it('excludes ignored subtrees from copies and deletions and rejects unsafe names', async () => {
     const f = fixture(); f.writeLocal('code.py'); f.writeLocal('cache/skip.bin'); f.writeRemote('cache/old.bin');

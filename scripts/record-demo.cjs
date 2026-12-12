@@ -16,6 +16,32 @@ const viewport = { width: 1440, height: 930 };
 const scenes = [], frames = [], delays = [], errors = [];
 for (const dest of [output, screenshots, path.dirname(gif)]) fs.mkdirSync(dest, { recursive: true });
 
+// Pause the renderer's own opening animation before its first frame and
+// sample it at 25 fps. Do not cross-fade unrelated screens or animate a PNG.
+async function openSheet(page, trigger, ready) {
+  await page.mouse.move(1, 1);
+  await page.evaluate(() => {
+    const capture = (event) => {
+      if (event.animationName !== 'sheet-in') return;
+      document.removeEventListener('animationstart', capture);
+      const animation = event.target.getAnimations().find((item) => item.animationName === 'sheet-in');
+      if (animation) { animation.pause(); window.__sheetAnimation = animation; }
+    };
+    document.addEventListener('animationstart', capture);
+  });
+  await trigger.click();
+  await page.waitForSelector(ready);
+  await page.mouse.move(1, 1);
+  await page.waitForFunction(() => !!window.__sheetAnimation);
+  await page.evaluate(() => document.fonts.ready);
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate((frame) => { window.__sheetAnimation.currentTime = frame * 40; }, i);
+    frames.push(await page.screenshot({ animations: 'allow', caret: 'hide' }));
+    delays.push(40);
+  }
+  await page.evaluate(() => { window.__sheetAnimation.finish(); delete window.__sheetAnimation; });
+}
+
 async function shoot(page, name, delay = 0, stable = true) {
   if (stable) {
     await page.mouse.move(1, 1);
@@ -35,7 +61,7 @@ async function shoot(page, name, delay = 0, stable = true) {
 }
 
 async function createPage(browser, url, language) {
-  const page = await browser.newPage({ viewport, colorScheme: 'light', locale: language === 'en' ? 'en-US' : language, timezoneId: 'Asia/Shanghai' });
+  const page = await browser.newPage({ viewport, colorScheme: 'light', reducedMotion: 'no-preference', locale: language === 'en' ? 'en-US' : language, timezoneId: 'Asia/Shanghai' });
   page.setDefaultTimeout(6000);
   page.setDefaultNavigationTimeout(30000);
   page.on('pageerror', (e) => errors.push(e.message));
@@ -70,8 +96,7 @@ async function capture(browser, url) {
     await page.locator('.resource-actions button').first().click();
     await page.waitForSelector('.gpu-list.matrix');
     await shoot(page, 'gpu-matrix', 1600);
-    await page.getByRole('button', { name: 'GPU processes', exact: true }).click();
-    await page.waitForSelector('.ownership-row');
+    await openSheet(page, page.getByRole('button', { name: 'GPU processes', exact: true }), '.ownership-row');
     await shoot(page, 'gpu-processes', 1600);
     await page.keyboard.press('Escape');
     await page.locator('.gpu-model-heading').locator('..').getByRole('button', { name: require('../src/i18n/locales/en.json').workbench.detailed, exact: true }).click();
@@ -88,12 +113,26 @@ async function capture(browser, url) {
     const item = page.locator('.fm-pane').last().getByRole('checkbox', { name: /encoder-v6/ });
     await item.check();
     await shoot(page, 'files-en', 1650);
+    await page.locator('.fm-pane').last().getByRole('button', { name: 'vision.yaml', exact: true }).click();
+    await page.waitForSelector('.code-stage .view-lines');
+    const editor = page.getByRole('dialog');
+    await editor.getByRole('button', { name: 'Find and replace', exact: true }).click();
+    const search = editor.locator('.find-bar input');
+    await search.first().fill('batch_size: 32'); await search.last().fill('batch_size: 64');
+    await editor.getByRole('button', { name: 'Replace all', exact: true }).click();
+    await editor.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await editor.waitFor({ state: 'visible' }); await editor.locator('.monaco-diff-editor').waitFor();
+    await editor.locator('.monaco-diff-editor .line-insert').first().waitFor();
+    await shoot(page, 'editor', 2100);
+    await editor.locator('.sheet-buttons button').last().click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await editor.getByRole('button', { name: 'Discard draft and close' }).click();
+    await editor.waitFor({ state: 'hidden' });
     await page.locator('.fm-toolbar').getByRole('button', { name: 'Server relay', exact: true }).click();
     await page.waitForSelector('.relay-dialog');
     await shoot(page, 'relay-en');
     await page.keyboard.press('Escape');
-    await page.locator('.transfer-entry').click();
-    await page.waitForSelector('.td-task');
+    await openSheet(page, page.locator('.transfer-entry'), '.td-task');
     await shoot(page, 'transfer-en', 800);
     for (let i = 1; i <= 10; i++) {
       await page.evaluate((step) => window.__productTasks.slice(0, 2).forEach((job, k) => {
@@ -110,7 +149,7 @@ async function capture(browser, url) {
     await page.waitForSelector('.experiment-facts');
     await shoot(page, 'reproducibility', 1700);
     await page.locator('.home-view-switch button').first().click();
-    await page.locator('.sidebar-foot button').last().click();
+    await openSheet(page, page.locator('.sidebar-foot button').last(), '.settings-scroll');
     await shoot(page, 'settings-en', 1600);
     await page.keyboard.press('Escape');
     await page.locator('.alert-entry').click();
@@ -128,6 +167,10 @@ async function capture(browser, url) {
     await page.locator('.workcenter-context button').click();
     await page.waitForSelector('.source-fields');
     await shoot(page, 'collector');
+    await page.keyboard.press('Escape');
+    await page.locator('.workcenter-tabs').getByRole('button', { name: 'Tasks', exact: true }).click();
+    await openSheet(page, page.locator('.jobs .job-header button[aria-haspopup=dialog]').first(), '.job-order li');
+    await shoot(page, 'queue', 1900);
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__fixture.callbacks.onSnapshot({ ...window.__productSamples[0], collectedAt: Date.now() }));
     await home();
@@ -151,7 +194,16 @@ async function main() {
   if (publish || process.env.SC_FFMPEG) {
     const { execFileSync } = require('node:child_process');
     const movie = path.join(artifacts, 'demo/workflow.webm');
-    execFileSync(process.env.SC_FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-ignore_loop', '1', '-i', gif, '-r', '25',
+    // Encode the movie from full-color source frames. Keep the last frame
+    // until the end of its requested duration in the concat timeline.
+    const manifest = path.join(output, 'workflow.ffconcat');
+    const sequence = frames.map((frame, i) => {
+      const name = 'screen-' + i + '.png';
+      fs.writeFileSync(path.join(output, name), frame);
+      return 'file ' + name + '\nduration ' + (delays[i] / 1000).toFixed(3);
+    });
+    fs.writeFileSync(manifest, ['ffconcat version 1.0', ...sequence, 'file screen-' + (frames.length - 1) + '.png', ''].join('\n'));
+    execFileSync(process.env.SC_FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-i', manifest, '-r', '25',
       '-pix_fmt', 'yuv420p', '-c:v', 'libvpx-vp9', '-row-mt', '1', '-threads', '4', '-cpu-used', '5', '-crf', '22',
       '-b:v', '0', '-an', movie], { windowsHide: true });
     execFileSync(process.env.SC_FFMPEG || 'ffmpeg', ['-v', 'error', '-xerror', '-i', movie, '-f', 'null', '-'], { windowsHide: true });

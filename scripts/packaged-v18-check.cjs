@@ -45,13 +45,34 @@ async function main() {
         system: '1.0 0 0\n4\nMem: 2147483648 1073741824\n__CPU__\ncpu 1 0 1 8' }),
     });
     const collectorPort = collector.server.address().port;
-    sshd = await createFakeSshd({ port: 0, root: sshRoot, credentials: { username: 'fixture', password: 'fixture' }, tcpPorts: [remotePort, collectorPort] });
+    let schedulerMarker = '', submissions = 0, cancellations = 0;
+    const onExec = (command, stream) => {
+      let output;
+      if (command.includes('sbatch --parsable')) {
+        schedulerMarker = /#SBATCH --comment=(sc-[a-f0-9-]+)/.exec(command)?.[1];
+        submissions++;
+        output = '__SC_SUBMIT__fixture|2026-09-10T10:10:10\n781;test\n\n__SC_RC__0\n';
+      } else if (command.includes('squeue --local --noheader')) {
+        output = '__SC_USER__fixture\n' + (cancellations ? '' : '781|fixture|PENDING|2026-09-10T10:10:10|sample|' + schedulerMarker + '\n');
+      } else if (command.includes('scancel --user="$owner" 781')) {
+        cancellations++; output = '';
+      } else if (command.includes('sacct --local')) {
+        output = '__SC_USER__fixture\n781|fixture|CANCELLED|2026-09-10T10:10:10|sample|0:15|' + schedulerMarker + '\n';
+      } else return false;
+      if (output) stream.write(output);
+      stream.exit(0); stream.end(); return true;
+    };
+    sshd = await createFakeSshd({ port: 0, root: sshRoot, credentials: { username: 'fixture', password: 'fixture' }, tcpPorts: [remotePort, collectorPort], onExec });
     fs.writeFileSync(path.join(sshRoot, 'editable.txt'), 'initial text\n');
+    fs.writeFileSync(path.join(sshRoot, 'vision.yaml'), 'trainer:\n  steps: 12000\n');
+    fs.writeFileSync(path.join(sshRoot, 'events.log'), 'progress\n'.repeat(60000) + 'training complete\n');
+    const broken = '{"tasks":[{"command":"private-fixture"';
+    fs.writeFileSync(path.join(userData, 'workbench.json'), broken);
     application = await _electron.launch({ executablePath, env: { ...process.env, SC_USER_DATA: userData }, timeout: 30000 });
     report.packagedVersion = await application.evaluate(({ app }) => app.getVersion());
     await check('current package version and source identity', async () => {
       assert.equal(report.packagedVersion, report.sourceVersion);
-      const names = ['electron/ipc.cjs', 'electron/preload.cjs', 'electron/main.cjs', 'electron/workbench.cjs', 'electron/productivity.cjs', 'electron/text-editor.cjs', 'electron/history-db.cjs', 'electron/history-worker.cjs', 'electron/devsync.cjs', 'electron/ssh.cjs', 'electron/log-parser-worker.cjs', 'electron/configuration-transaction.cjs', 'electron/monitoring/scheduler.cjs', 'electron/research-db.cjs', 'electron/reproducibility.cjs', 'electron/mlflow.cjs', 'electron/ssh-http.cjs', 'electron/monitoring/gpu-processes.cjs', 'electron/sqlite-migration.cjs', 'electron/monitoring/sources.cjs', 'electron/monitoring/collector-protocol.cjs', 'electron/notification-db.cjs', 'electron/notification-service.cjs', 'electron/webhook.cjs', 'electron/generated/schema.js', 'electron/generated/training-parser.js'];
+      const names = ['electron/ipc.cjs', 'electron/preload.cjs', 'electron/main.cjs', 'electron/workbench.cjs', 'electron/state-file.cjs', 'electron/productivity.cjs', 'electron/text-editor.cjs', 'electron/text-reader.cjs', 'electron/task-queue.cjs', 'electron/slurm.cjs', 'electron/history-db.cjs', 'electron/history-worker.cjs', 'electron/devsync.cjs', 'electron/ssh.cjs', 'electron/log-parser-worker.cjs', 'electron/configuration-transaction.cjs', 'electron/monitoring/scheduler.cjs', 'electron/research-db.cjs', 'electron/reproducibility.cjs', 'electron/mlflow.cjs', 'electron/ssh-http.cjs', 'electron/monitoring/gpu-processes.cjs', 'electron/sqlite-migration.cjs', 'electron/monitoring/sources.cjs', 'electron/monitoring/collector-protocol.cjs', 'electron/notification-db.cjs', 'electron/notification-service.cjs', 'electron/webhook.cjs', 'electron/generated/schema.js', 'electron/generated/training-parser.js'];
       const expected = names.map((file) => ({ file, hash: crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex') }));
       const mismatches = await application.evaluate(({ app }, files) => {
         const fs = process.getBuiltinModule('node:fs'), path = process.getBuiltinModule('node:path'), crypto = process.getBuiltinModule('node:crypto');
@@ -63,6 +84,18 @@ async function main() {
     await application.evaluate(({ shell }) => { globalThis.__scAcceptanceOpenedUrls = []; shell.openExternal = async (url) => { globalThis.__scAcceptanceOpenedUrls.push(url); }; });
     page = await application.firstWindow(); page.on('pageerror', (error) => rendererErrors.push(error.message));
     await page.waitForSelector('.nav', { timeout: 30000 });
+    await check('damaged task data is isolated before the first IPC action', async () => {
+      const notice = page.locator('.state-warnings');
+      await notice.waitFor();
+      const entries = await page.evaluate(() => window.api.stateWarnings());
+      assert.equal(entries.length, 1);
+      assert.match(entries[0].backup, /^workbench\.json\.damaged-[0-9a-f-]+$/);
+      assert.equal(fs.readFileSync(path.join(userData, entries[0].backup), 'utf8'), broken);
+      assert(!(await notice.innerText()).includes('private-fixture'));
+      await notice.locator('button').last().click();
+      await notice.waitFor({ state: 'hidden' });
+      return { originalPreserved: true };
+    });
     const added = await page.evaluate((port) => window.api.addServer({ name: 'packaged-v18-fixture', host: '127.0.0.1', port, username: 'fixture', authType: 'password', password: 'fixture' }), sshd.address().port);
     assert(added.ok, added.error); serverId = added.server.id;
     await page.evaluate((id) => { window.__scAcceptanceSnapshots = []; window.api.onSnapshot((snapshot) => { if (snapshot.id === id) window.__scAcceptanceSnapshots.push(snapshot); }); }, serverId);
@@ -119,6 +152,31 @@ async function main() {
       assert((await page.evaluate(() => window.api.workbenchRequest({ operation: 'notificationSave', settings: { clear: true, enabled: false } }))).ok);
       return { redacted: true, sent: false };
     });
+    const work = async (operation, fields = {}) => {
+      const result = await page.evaluate((req) => window.api.workbenchRequest(req), { operation, ...fields, serverId });
+      assert(result.ok, result.error); return result.data;
+    };
+    await check('task queue revisions and paused edits survive sandboxed IPC without a remote launch', async () => {
+      const saved = await work('taskSave', { name: 'Queued', command: 'true' });
+      const added = await work('queueChange', { action: 'add', id: saved.id, revision: 0 });
+      assert.equal(added.paused, true);
+      assert.deepEqual((await work('queueSnapshot')).ids, [saved.id]);
+      await work('queueChange', { action: 'remove', id: saved.id, revision: added.revision });
+      await work('taskDelete', { id: saved.id });
+      assert.equal((await work('queueSnapshot')).ids.length, 0);
+      return { initialRevision: added.revision, paused: true };
+    });
+    await check('simulated Slurm through authenticated SSH, one submission, owned cancellation and accounting', async () => {
+      const { id, script } = await work('slurmPreview', { draft: { name: 'sample', partition: '', time: '01:05:00', cwd: '~', gpus: '0', command: 'true' } });
+      assert(script.includes('#SBATCH --comment=sc-' + id));
+      const first = await work('slurmSubmit', { id }); assert.equal(first.status, 'submitted');
+      assert.equal((await work('slurmSubmit', { id })).jobId, '781'); assert.equal(submissions, 1);
+      assert.equal((await work('slurmReconcile')).records[0].status, 'queued');
+      const check = await work('slurmCancelReview', { jobId: '781' });
+      assert.equal(check.owner, 'fixture'); await work('slurmCancel', { token: check.token });
+      assert.equal(cancellations, 1); assert.equal((await work('slurmReconcile')).records[0].status, 'cancelled');
+      return { submissions, cancellations, simulated: true };
+    });
     await check('text read fingerprint and atomic edit through real SFTP', async () => {
       const loaded = await page.evaluate((id) => window.api.sftpReadText(id, '/editable.txt', false), serverId);
       assert(loaded.ok, loaded.error); assert.match(loaded.data.contentHash, /^[a-f0-9]{64}$/); assert.equal(loaded.data.text, 'initial text\n');
@@ -132,6 +190,36 @@ async function main() {
       const result = await page.evaluate(({ id, hash }) => window.api.sftpWriteText(id, '/editable.txt', 'must not overwrite\n', hash), { id: serverId, hash: loaded.data.contentHash });
       assert.equal(result.ok, false); assert.match(result.error, /changed|Reload/i); assert.equal(fs.readFileSync(path.join(sshRoot, 'editable.txt'), 'utf8'), 'external newer text\n');
       assert.equal(fs.readdirSync(sshRoot).some((name) => name.includes('.sc-edit-')), false); return { staleRejected: true, destinationPreserved: true, temporaryFilesRemain: false };
+    });
+    await check('native Monaco diff, protected window close and SFTP log worker in packaged file protocol', async () => {
+      await page.reload();
+      await page.locator('.nav-files').first().click();
+      const open = (name) => page.locator('.fm-pane').last().getByRole('button', { name, exact: true }).click();
+      const drawer = page.getByRole('dialog');
+      const close = () => drawer.locator('.sheet-buttons button').last().click();
+      const btn = (name) => drawer.getByRole('button', { name, exact: true });
+      await open('vision.yaml');
+      await page.locator('.code-stage .view-lines').first().waitFor();
+      await btn('Find and replace').click();
+      await page.locator('.find-bar input').first().fill('12000');
+      await page.locator('.find-bar input').last().fill('16000');
+      await btn('Replace all').click();
+      await page.waitForSelector('.viewer-dlg[data-unsaved=true]');
+      await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+      await page.locator('.editor-status').waitFor();
+      await btn('Review changes').click();
+      await page.locator('.monaco-diff-editor .modified .view-lines').getByText('16000').first().waitFor();
+      await btn('Save to server').click();
+      await page.waitForFunction(() => !document.querySelector('[data-unsaved=true]'));
+      assert.equal(fs.readFileSync(path.join(sshRoot, 'vision.yaml'), 'utf8'), 'trainer:\n  steps: 16000\n');
+      await close(); await open('events.log');
+      await page.locator('.log-line').first().waitFor();
+      assert(await page.locator('.log-line').count() < 100);
+      await drawer.getByRole('searchbox').fill('training complete');
+      await btn('Search').click();
+      await page.locator('.log-line mark').filter({ hasText: 'training complete' }).waitFor();
+      await close();
+      return { windowPreserved: true, changed: '12000 -> 16000', scanned: 540018 };
     });
     await check('language and close settings preserve update and status fields', async () => {
       const autoInstallSupported = process.platform !== 'darwin';

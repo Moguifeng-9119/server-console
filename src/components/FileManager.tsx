@@ -694,7 +694,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
       )}
 
       {active && syncOpen && <SyncDialog serverId={serverId} localDir={local.cwd} remoteDir={remote.cwd} onClose={() => setSyncOpen(false)} />}
-      {active && viewer && <TextViewer serverId={serverId} path={viewer.path} name={viewer.name} size={viewer.size} onClose={() => setViewer(null)} />}
+      {active && viewer && <TextViewer key={JSON.stringify([serverId, viewer.path])} serverId={serverId} path={viewer.path} name={viewer.name} size={viewer.size} onClose={() => setViewer(null)} />}
 
       {active && image && <ImagePreview name={image.name} url={image.url} truncated={image.truncated} onClose={() => setImage(null)} />}
 
