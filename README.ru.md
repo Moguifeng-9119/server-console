@@ -93,6 +93,6 @@ npm run test:previews
 
 Приложение и README доступны на десяти языках. Машинный перевод требует проверки носителями. Вывод удалённых команд сохраняет исходный язык. На снимках экрана и в демонстрации показаны тестовые данные в светлой теме.
 
-[Эксперименты](assets/screenshots/experiments.png) · [Пространства экспериментов](assets/screenshots/workspace.png) · [Резервирование и перенос](assets/screenshots/backup.png) · [История](assets/screenshots/history.png) · [Настройки](assets/screenshots/settings-en.png) · [Все снимки экрана](assets/screenshots/)
+[Эксперименты](assets/screenshots/experiments.png) · [Пространства экспериментов](assets/screenshots/workspace.png) · [Напоминания и правила](assets/screenshots/reminders.png) · [Резервирование и перенос](assets/screenshots/backup.png) · [История](assets/screenshots/history.png) · [Настройки](assets/screenshots/settings-en.png) · [Все снимки экрана](assets/screenshots/)
 
 [Локализация](docs/LOCALIZATION.md) · [Участие в разработке](CONTRIBUTING.md) · [MIT](LICENSE)

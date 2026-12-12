@@ -4,6 +4,19 @@ ServerConsole combines SSH monitoring, a retained terminal, and SFTP with tools
 for an experiment's lifecycle. Open **Workbench**, then select the intended server.
 Read the server label and connection/sample state before operating a task.
 
+## Appearance and drawers
+
+Open [Settings → Appearance](../assets/screenshots/settings-en.png) to choose
+**Light**, adjust information density or enable **Reduce transparency**.
+The light theme uses white reading surfaces and grayscale controls.
+Warning text and small severity indicators highlight thresholds.
+
+Each drawer remembers its own width. Drag its left edge, or press Tab until
+the divider has focus and use the left and right arrow keys. Home and End
+select the narrowest and widest sizes. Press Enter or double-click the
+divider to restore the default width. The expand button fills the window
+without replacing the saved width. Press Escape to close the active drawer.
+
 ## Experiment workspaces
 
 Choose **Experiment workspaces** and open the [workspace drawer](../assets/screenshots/workspace.png).

@@ -93,6 +93,6 @@ Le bilan de validation détaille les essais SSH réels, les paquets de bureau et
 
 L’application et le README sont disponibles en dix langues. Les traductions assistées nécessitent une relecture par des locuteurs natifs. Les sorties distantes gardent leur langue. Les captures et la démonstration utilisent des données simulées avec le thème clair.
 
-[Expériences](assets/screenshots/experiments.png) · [Espaces expérimentaux](assets/screenshots/workspace.png) · [Sauvegarde et migration](assets/screenshots/backup.png) · [Historique](assets/screenshots/history.png) · [Réglages](assets/screenshots/settings-en.png) · [Toutes les captures](assets/screenshots/)
+[Expériences](assets/screenshots/experiments.png) · [Espaces expérimentaux](assets/screenshots/workspace.png) · [Rappels et règles](assets/screenshots/reminders.png) · [Sauvegarde et migration](assets/screenshots/backup.png) · [Historique](assets/screenshots/history.png) · [Réglages](assets/screenshots/settings-en.png) · [Toutes les captures](assets/screenshots/)
 
 [Localisation](docs/LOCALIZATION.md) · [Contribuer](CONTRIBUTING.md) · [MIT](LICENSE)

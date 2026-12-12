@@ -2,6 +2,10 @@
 
 Edit files, inspect long logs and run a sequence of training jobs from one workspace.
 
+- The light theme uses white, black and light gray across the dashboard,
+  terminal, charts and editor. Color marks severity. Ten drawers remember
+  their widths. Drag the left edge or use the arrow keys with the divider
+  focused. **Settings → Appearance** includes **Reduce transparency**.
 - Open **Files** to edit UTF-8 YAML, JSON, Python and shell scripts. Compare
   changes side by side before saving. The app checks for concurrent changes
   and tracks its own temporary files for cleanup after an interruption.
@@ -38,4 +42,4 @@ The light walkthrough includes the editor and queue. Windows and macOS
 packages are unsigned. macOS uses manual downloads. Verify the installer
 against the attached SHA256SUMS.txt.
 
-[Guide](https://github.com/Moguifeng-9119/server-console/blob/v0.22.0/docs/WORKBENCH-GUIDE.md) · [Editor](https://github.com/Moguifeng-9119/server-console/blob/v0.22.0/assets/screenshots/editor.png) · [Validation](https://github.com/Moguifeng-9119/server-console/blob/v0.22.0/docs/VALIDATION-0.22.0.md)
+[Light interface](https://github.com/Moguifeng-9119/server-console/blob/v0.22.0/assets/screenshots/settings-en.png) · [Guide](https://github.com/Moguifeng-9119/server-console/blob/v0.22.0/docs/WORKBENCH-GUIDE.md) · [Editor](https://github.com/Moguifeng-9119/server-console/blob/v0.22.0/assets/screenshots/editor.png) · [Validation](https://github.com/Moguifeng-9119/server-console/blob/v0.22.0/docs/VALIDATION-0.22.0.md)

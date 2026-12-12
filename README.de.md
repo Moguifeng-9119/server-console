@@ -93,6 +93,6 @@ Das Prüfprotokoll dokumentiert reale SSH-Tests, Desktop-Pakete und eine Simulat
 
 App und README sind in zehn Sprachen verfügbar. Maschinell unterstützte Übersetzungen benötigen noch eine muttersprachliche Prüfung. Remote-Ausgaben behalten ihre Originalsprache. Bildschirmfotos und Demo zeigen simulierte Daten im hellen Design.
 
-[Experimente](assets/screenshots/experiments.png) · [Experiment-Arbeitsbereiche](assets/screenshots/workspace.png) · [Sicherung und Migration](assets/screenshots/backup.png) · [Verlauf](assets/screenshots/history.png) · [Einstellungen](assets/screenshots/settings-en.png) · [Alle Bildschirmfotos](assets/screenshots/)
+[Experimente](assets/screenshots/experiments.png) · [Experiment-Arbeitsbereiche](assets/screenshots/workspace.png) · [Erinnerungen & Regeln](assets/screenshots/reminders.png) · [Sicherung und Migration](assets/screenshots/backup.png) · [Verlauf](assets/screenshots/history.png) · [Einstellungen](assets/screenshots/settings-en.png) · [Alle Bildschirmfotos](assets/screenshots/)
 
 [Lokalisierung](docs/LOCALIZATION.md) · [Mitwirken](CONTRIBUTING.md) · [MIT](LICENSE)

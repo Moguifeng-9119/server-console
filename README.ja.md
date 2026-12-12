@@ -93,6 +93,6 @@ npm run test:previews
 
 アプリと README は 10 言語に対応しています。機械翻訳の内容は母語話者による確認が必要です。リモートの出力は原文のままです。画面とデモはライトテーマで模擬データを表示しています。
 
-[実験](assets/screenshots/experiments.png) · [実験ワークスペース](assets/screenshots/workspace.png) · [バックアップと移行](assets/screenshots/backup.png) · [監視履歴](assets/screenshots/history.png) · [設定](assets/screenshots/settings-en.png) · [すべての画面](assets/screenshots/)
+[実験](assets/screenshots/experiments.png) · [実験ワークスペース](assets/screenshots/workspace.png) · [リマインダーとルール](assets/screenshots/reminders.png) · [バックアップと移行](assets/screenshots/backup.png) · [監視履歴](assets/screenshots/history.png) · [設定](assets/screenshots/settings-en.png) · [すべての画面](assets/screenshots/)
 
 [言語対応](docs/LOCALIZATION.md) · [貢献ガイド](CONTRIBUTING.md) · [MIT](LICENSE)

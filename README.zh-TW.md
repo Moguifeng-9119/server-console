@@ -93,6 +93,6 @@ npm run test:previews
 
 應用程式及 README 均提供十種語言，機器輔助翻譯仍需母語審校。遠端命令保留原文。截圖與動畫均使用淺色主題及模擬資料。
 
-[實驗看板](assets/screenshots/experiments.png) · [實驗工作區](assets/screenshots/workspace.png) · [備份與移轉](assets/screenshots/backup.png) · [歷史監控](assets/screenshots/history-zh.png) · [設定](assets/screenshots/settings.png) · [全部截圖](assets/screenshots/)
+[實驗看板](assets/screenshots/experiments.png) · [實驗工作區](assets/screenshots/workspace.png) · [提醒與規則](assets/screenshots/reminders.png) · [備份與移轉](assets/screenshots/backup.png) · [歷史監控](assets/screenshots/history-zh.png) · [設定](assets/screenshots/settings.png) · [全部截圖](assets/screenshots/)
 
 [語言支援](docs/LOCALIZATION.md) · [參與貢獻](CONTRIBUTING.md) · [MIT](LICENSE)

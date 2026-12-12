@@ -93,6 +93,6 @@ The validation ledger covers real SSH checks, packaged desktop tests and a ten-h
 
 The app and README are available in ten languages. Machine-assisted translations still need native-speaker review. Remote output keeps its original language. Screenshots and the demo use simulated data in the light theme.
 
-[Experiments](assets/screenshots/experiments.png) · [Experiment workspaces](assets/screenshots/workspace.png) · [Backup & migration](assets/screenshots/backup.png) · [History](assets/screenshots/history.png) · [Settings](assets/screenshots/settings-en.png) · [All screenshots](assets/screenshots/)
+[Experiments](assets/screenshots/experiments.png) · [Experiment workspaces](assets/screenshots/workspace.png) · [Reminders & rules](assets/screenshots/reminders.png) · [Backup & migration](assets/screenshots/backup.png) · [History](assets/screenshots/history.png) · [Settings](assets/screenshots/settings-en.png) · [All screenshots](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

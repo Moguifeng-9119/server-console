@@ -93,6 +93,6 @@ O registro de validação detalha testes reais de SSH, pacotes de desktop e uma 
 
 O aplicativo e o README estão disponíveis em dez idiomas. As traduções assistidas precisam de revisão nativa. As saídas remotas mantêm o idioma original. As capturas e a demonstração usam dados simulados no tema claro.
 
-[Experimentos](assets/screenshots/experiments.png) · [Espaços de experimento](assets/screenshots/workspace.png) · [Backup e migração](assets/screenshots/backup.png) · [Histórico](assets/screenshots/history.png) · [Configurações](assets/screenshots/settings-en.png) · [Todas as capturas](assets/screenshots/)
+[Experimentos](assets/screenshots/experiments.png) · [Espaços de experimento](assets/screenshots/workspace.png) · [Lembretes e regras](assets/screenshots/reminders.png) · [Backup e migração](assets/screenshots/backup.png) · [Histórico](assets/screenshots/history.png) · [Configurações](assets/screenshots/settings-en.png) · [Todas as capturas](assets/screenshots/)
 
 [Localização](docs/LOCALIZATION.md) · [Como contribuir](CONTRIBUTING.md) · [MIT](LICENSE)

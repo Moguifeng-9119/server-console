@@ -93,6 +93,6 @@ npm run test:previews
 
 앱과 README는 10개 언어를 제공합니다. 기계 보조 번역은 원어민 검토가 필요합니다. 원격 출력은 원문을 유지합니다. 스크린샷과 데모는 밝은 테마에서 모의 데이터를 표시합니다.
 
-[실험](assets/screenshots/experiments.png) · [실험 작업 공간](assets/screenshots/workspace.png) · [백업 및 이전](assets/screenshots/backup.png) · [모니터링 기록](assets/screenshots/history.png) · [설정](assets/screenshots/settings-en.png) · [모든 스크린샷](assets/screenshots/)
+[실험](assets/screenshots/experiments.png) · [실험 작업 공간](assets/screenshots/workspace.png) · [알림 및 규칙](assets/screenshots/reminders.png) · [백업 및 이전](assets/screenshots/backup.png) · [모니터링 기록](assets/screenshots/history.png) · [설정](assets/screenshots/settings-en.png) · [모든 스크린샷](assets/screenshots/)
 
 [언어 지원](docs/LOCALIZATION.md) · [기여 방법](CONTRIBUTING.md) · [MIT](LICENSE)

@@ -15,6 +15,20 @@ Windows x64, Node v22.22.3, AMD Ryzen 9 8945HX, 32 logical CPUs. Raw result: [be
 
 Five warm rounds give an illustrative median/max, not a confidence interval. RSS is a process snapshot, not peak application memory; the event-loop histogram includes startup. This harness does not run IPC's production stagger/background polling policy. There is no baseline comparison demonstrating a percentage reduction.
 
+## Desktop switching in v0.22.0
+
+Run `npm run dist:win:nsis` and then `npm run benchmark:desktop` on Windows. These [three local runs](evidence/desktop-0.22.0.json) used Windows 11 x64, an AMD Ryzen 9 8945HX, 31 GiB of RAM and a 1382 × 878 CSS pixel window at 250% scale. The local build skipped the optional native module rebuild.
+
+| Run | Cached switches | Switch P95 | Slowest switch | Main process event loop P99 | Data verified |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 60 | 20.6 ms | 22.7 ms | 22.04 ms | 24 MiB |
+| 2 | 60 | 21.1 ms | 23.0 ms | 22.23 ms | 24 MiB |
+| 3 | 60 | 21.0 ms | 21.5 ms | 22.02 ms | 24 MiB |
+
+The packaged app connected to ten loopback SSH servers. Each simulated eight GPUs at 200 ms and reported 200 processes. The test waited for at least five GPU frames from every server and the full process lists. Two 12 MiB SFTP uploads ran throughout the switches. Their SHA-256 hashes matched after completion.
+
+After ten warm-up switches, the timer measured from choosing a sidebar entry programmatically until the server title, GPU heading and eight cards matched, plus two animation frames. Each iteration then paused 45 ms. The main process recorded event loop delay at 10 ms resolution, including warm-up. All three trials met the 150 ms switch P95 and 50 ms event loop P99 targets. The measurements exclude initial authentication, physical input latency and wide-area network delays.
+
 ## Measurements still needed
 
 For real fleet claims record node count, real RTT/loss, metric/process payload sizes, polling interval, focused/background scheduling, reconnects, renderer update latency, app RSS and CPU. For transfer claims record file counts/sizes, disk speeds, cipher, compression, network throughput and checksums on both ends. Separate cold authentication, warm polling, directory traversal and byte streaming. Repeat comparable trials before describing a speedup.
