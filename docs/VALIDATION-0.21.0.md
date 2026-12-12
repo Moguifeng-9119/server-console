@@ -9,7 +9,7 @@
 | Hardware | One Linux host returned four GPU devices, 24 process entries and ten filesystems via read-only SSH. A second SSH endpoint closed before handshake |
 | Local Windows package | 24 terminal, 36 native layout and 17 packaged checks. The build skipped the optional native rebuild |
 | Load | 60 cached switches at 250% scale on a Ryzen 9 8945HX with 31 GiB RAM. Ten loopback SSH hosts, eight simulated GPUs each, 200 ms input and two overlapping SFTP uploads. P95 63.6 ms, main-loop P99 24.07 ms, 24 MiB hash-verified |
-| Distribution | Pending validation on all three platforms |
+| Distribution | [Source CI](https://github.com/Moguifeng-9119/server-console/actions/runs/48902034161) and [desktop packages](https://github.com/Moguifeng-9119/server-console/actions/runs/48902035851) passed for `a527bf1` on Linux, macOS and Windows, including the NSIS upgrade from v0.20.0. Windows CI passed on a second attempt after the Japanese renderer timed out waiting for simulated IPC during initialization. |
 
 No external webhook was contacted. The service example was not installed
 on a host. Continuous collection requires an always-on machine and trusted
