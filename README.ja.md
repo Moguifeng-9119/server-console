@@ -21,6 +21,8 @@
 
 - [設定 → 外観](assets/screenshots/settings-en.png)でライトテーマと「ガラス」を選べます。Windows の透明効果の設定はそのままで使えます。停止したポート転送は再起動後も停止したままです。クイックコマンドを保存するとサーバー画面にすぐ反映されます。
 
+- 並列コマンドの出力と終了状態をサーバー別に表示します。画面を切り替えても直近の結果を確認でき、[コマンド履歴](assets/screenshots/commands.png)をサーバー名やコマンドで検索できます。
+
 - [リモートエディター](assets/screenshots/editor.png)で YAML、JSON、Python の変更を比較し、大きなログを分割検索できます。[個人キュー](assets/screenshots/queue.png)で実行順を調整できます。Slurm スクリプトのプレビュー、送信、状態確認、自分の単一ジョブの取り消しに対応します。
 
 - 監視元を SSH 直接接続または[常駐コレクター](docs/HEADLESS-MONITOR.md)に切り替えられます。アラートで Webhook と Feishu の[配信履歴](assets/screenshots/deliveries.png)を確認できます。

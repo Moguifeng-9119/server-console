@@ -1,194 +1,139 @@
 import { useTranslation } from 'react-i18next';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Square, Copy, History, Trash2 } from 'lucide-react';
+import { memo, useRef, useState } from 'react';
+import { Play, Square, Copy, History, Terminal, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { CommandHistoryEntry } from '../types';
-import { useStore } from '../state';
+import { useStore, useStoreControls } from '../state';
+import { useParallelOutput } from '../hooks/useParallelOutput';
+import type { ParallelOutput } from '../types';
+import { CommandHistoryDrawer } from './CommandHistoryDrawer';
 
-// 多服务器并行命令：勾选 N 台 → 同一命令同时执行 → 分栏实时输出
+const Output = memo(function Output({ row }: { row: ParallelOutput }) {
+  const { t } = useTranslation();
+  const { pushToast } = useStoreControls();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(row.text);
+      pushToast({ level: 'info', title: t('transfer.copied') });
+    } catch (error) { pushToast({ level: 'error', title: t('files.opFail'), detail: String(error) }); }
+  };
+  const reason = row.signal ? t('parallel.signal', { signal: row.signal })
+    : row.code !== null ? t('parallel.exit', { code: row.code }) : '';
+  return <div className="pc-out" data-status={row.status}>
+    <div className="pc-out-head">
+      <strong title={row.name}>{row.name}</strong>
+      <span className="pc-out-status" data-status={row.status} role="status">
+        {t('research.statuses.' + row.status)}{reason && ' · ' + reason}
+      </span>
+      <button className="btn mini" title={t('parallel.copyOut')} aria-label={t('parallel.copyOut')}
+        disabled={!row.text} onClick={() => void copy()}><Copy size={13} /></button>
+    </div>
+    {row.truncated && <div className="pc-notice">{t('parallel.truncated')}</div>}
+    {row.status === 'unknown' && <div className="pc-notice">{t('backend.commandUnknown')}</div>}
+    {row.error && <div className="pc-error" role="alert">{row.error}</div>}
+    <pre className="pc-out-body mono" tabIndex={0}>{row.text || (row.status === 'running' ? '' : t('parallel.noOut'))}</pre>
+  </div>;
+});
+
 export function ParallelCommand() {
   const { t } = useTranslation();
   const { servers, pushToast } = useStore();
+  const { snapshot, ready, error, refresh } = useParallelOutput();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [cmd, setCmd] = useState('nvidia-smi');
-  const [running, setRunning] = useState(false);
-  const [runId, setRunId] = useState('');
-  const [out, setOut] = useState<Record<string, { text: string; done: boolean }>>({});
-  const outRef = useRef<Record<string, { text: string; done: boolean }>>({});
+  const [history, setHistory] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const online = servers.filter(s => s.status === 'online');
+  const running = snapshot?.status === 'running';
+  const targets = running ? new Set(snapshot.rows.map(row => row.serverId)) : picked;
+  const selected = online.filter(s => targets.has(s.id)).map(s => s.id);
+  const locked = !api || !ready || running || busy;
+  const toggle = (id: string) => setPicked(previous => {
+    const next = new Set(previous);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
 
-  useEffect(() => {
-    if (!api) return;
-    const offData = api.onParallelData(({ serverId, text, done }) => {
-      const cur = outRef.current[serverId] || { text: '', done: false };
-      outRef.current = {
-        ...outRef.current,
-        [serverId]: { text: cur.text + (text || ''), done: done ? true : cur.done },
-      };
-      setOut(outRef.current);
-    });
-    const offDone = api.onParallelDone(() => {
-      setRunning(false);
-      pushToast({ level: 'info', title: t('parallel.ended') });
-    });
-    return () => {
-      offData();
-      offDone();
-    };
-  }, [pushToast, t]);
-
-  const online = useMemo(() => servers.filter((s) => s.status === 'online'), [servers]);
-  const pickedOnline = useMemo(() => [...picked].filter((id) => online.some((s) => s.id === id)), [picked, online]);
-
-  const toggle = (id: string) =>
-    setPicked((prev) => {
-      const n = new Set(prev);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-
-  const run = async () => {
-    if (!api) return;
-    if (!pickedOnline.length) {
-      pushToast({ level: 'warn', title: t('parallel.needServers') });
-      return;
+  const perform = async (action: 'run' | 'stop' | 'clear') => {
+    if (!api || !ready || inFlight.current) return;
+    if (action === 'run' && (running || !selected.length || !cmd.trim())) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      if (action === 'run') {
+        const result = await api.parallelRun(selected, cmd.trim());
+        if (!result.ok) pushToast({ level: 'error', title: t('parallel.startFail'), detail: result.error });
+      } else if (snapshot) {
+        if (action === 'stop') await api.parallelStop(snapshot.runId);
+        else await api.parallelClear(snapshot.runId);
+      }
+    } catch (e) {
+      pushToast({ level: 'error', title: t('files.opFail'), detail: String(e) });
+    } finally {
+      await refresh();
+      inFlight.current = false;
+      setBusy(false);
     }
-    if (!cmd.trim()) {
-      pushToast({ level: 'warn', title: t('parallel.needCmd') });
-      return;
-    }
-    outRef.current = {};
-    setOut({});
-    const r = await api.parallelRun(pickedOnline, cmd.trim());
-    if (!r.ok) {
-      pushToast({ level: 'error', title: t('parallel.startFail'), detail: r.error });
-      return;
-    }
-    setRunId(r.data || '');
-    setRunning(true);
   };
 
-  const stop = async () => {
-    if (runId && api) await api.parallelStop(runId);
-    setRunning(false);
-  };
-
-  // 跨服务器命令历史：搜索过滤、点击回填、单条删除/清空
-  const [history, setHistory] = useState<CommandHistoryEntry[]>([]);
-  const [historyQuery, setHistoryQuery] = useState('');
-  const loadHistory = async (query = historyQuery) => {
-    if (!api) return;
-    const r = await api.cmdHistoryList(query);
-    if (r.ok && r.data) setHistory(r.data);
-  };
-  useEffect(() => { void loadHistory('');
-    // This initial load intentionally does not follow the search field.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => { if (running) return; const timer = setTimeout(() => void loadHistory(historyQuery), 200); return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [historyQuery, running]);
-
-  const entries = Object.entries(out);
-  const cols = entries.length <= 1 ? 1 : entries.length <= 4 ? 2 : 3;
-
-  return (
-    <div className="pc">
-      <div className="pc-toolbar">
-        <span className="pc-label">{t('parallel.targets', { a: pickedOnline.length, b: online.length })}</span>
-        <button className="btn mini" onClick={() => setPicked(new Set(online.map((s) => s.id)))}>
-          {t('parallel.selectAllOnline')}
+  return <div className="pc">
+    <section className="pc-panel">
+      <div className="pc-top">
+        <span className="pc-label">{t('parallel.targets', { a: selected.length, b: online.length })}</span>
+        <button className="btn mini" disabled={locked || !online.length}
+          onClick={() => setPicked(new Set(online.map(s => s.id)))}>{t('parallel.selectAllOnline')}</button>
+        <button className="btn mini" disabled={locked || !picked.size} onClick={() => setPicked(new Set())}>{t('parallel.clear')}</button>
+        <button className="btn mini pc-history-toggle" disabled={!api} aria-haspopup="dialog" onClick={() => setHistory(true)}>
+          <History size={14} /> {t('parallel.historyTitle')}
         </button>
-        <button className="btn mini" onClick={() => setPicked(new Set())}>
-          {t('parallel.clear')}
-        </button>
-        <span style={{ flex: 1 }} />
-        {running ? (
-          <button className="btn danger" onClick={stop}>
-            <Square size={13} /> {t('parallel.stop')}
-          </button>
-        ) : (
-          <button className="btn primary" onClick={run} disabled={!api}>
-            <Play size={13} /> {t('parallel.run')}
-          </button>
-        )}
       </div>
       <div className="pc-servers">
-        {servers.map((s) => (
-          <label key={s.id} className={`pc-server ${picked.has(s.id) ? 'on' : ''} ${s.status !== 'online' ? 'off' : ''}`}>
-            <input type="checkbox" checked={picked.has(s.id)} disabled={s.status !== 'online'} onChange={() => toggle(s.id)} />
-            <i className={`dot ${s.status}`} />
-            <span>{s.name}</span>
-          </label>
-        ))}
+        {servers.map(s => <label key={s.id} className={'pc-server' + (targets.has(s.id) ? ' on' : '') + (s.status !== 'online' ? ' off' : '')}>
+          <input type="checkbox" checked={targets.has(s.id)} disabled={locked || s.status !== 'online'} onChange={() => toggle(s.id)} />
+          <i className={'dot ' + s.status} />
+          <span title={s.name}>{s.name}</span>
+        </label>)}
       </div>
-      <div className="pc-cmd">
-        <input
-          className="mini mono"
-          style={{ flex: 1 }}
-          value={cmd}
-          onChange={(e) => setCmd(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && run()}
-          placeholder={t('parallel.cmdPh')}
-        />
+      <div className="pc-toolbar">
+        <label className="pc-cmd">
+          <Terminal size={16} aria-hidden />
+          <input ref={input} className="mono" disabled={locked}
+            value={running ? snapshot.command : cmd} aria-label={t('parallel.cmdPh')}
+            onChange={e => setCmd(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) void perform('run'); }}
+            placeholder={running && snapshot.historySkipped ? t('parallel.skipped') : t('parallel.cmdPh')} />
+        </label>
+        {running ? <button className="btn" disabled={busy} onClick={() => void perform('stop')}>
+          <Square size={13} /> {t('parallel.stop')}
+        </button> : <button className="btn primary" onClick={() => void perform('run')}
+          disabled={locked || !selected.length || !cmd.trim()}>
+          <Play size={13} /> {t('parallel.run')}
+        </button>}
       </div>
-      {entries.length === 0 ? (
-        <div className="pc-empty">{t('parallel.emptyHint')}</div>
-      ) : (
-        <div className="pc-outputs" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
-          {entries.map(([serverId, v]) => {
-            const s = servers.find((x) => x.id === serverId);
-            return (
-              <div key={serverId} className="pc-out">
-                <div className="pc-out-head">
-                  <span>{s?.name || serverId}</span>
-                  <span className="pc-out-status">{v.done ? t('parallel.done') : t('parallel.running')}</span>
-                  <button
-                    className="btn mini"
-                    title={t('parallel.copyOut')}
-                    onClick={() => navigator.clipboard?.writeText(v.text)}
-                  >
-                    <Copy size={12} />
-                  </button>
-                </div>
-                <pre className="pc-out-body mono">{v.text || t('parallel.noOut')}</pre>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <div className="pc-history">
-        <div className="pc-history-head">
-          <span className="pc-label"><History size={13} /> {t('parallel.historyTitle')}</span>
-          <input
-            className="mini"
-            style={{ width: 200 }}
-            value={historyQuery}
-            onChange={(e) => setHistoryQuery(e.target.value)}
-            placeholder={t('parallel.historySearch')}
-          />
-          <button className="btn mini" disabled={!history.length} onClick={async () => { await api?.cmdHistoryClear(); void loadHistory(); }}>
-            {t('parallel.historyClear')}
-          </button>
-        </div>
-        {history.length === 0 ? (
-          <div className="pc-history-empty">{t('parallel.historyEmpty')}</div>
-        ) : (
-          history.map((entry) => (
-            <div key={entry.id} className={`pc-history-row ${entry.ok ? '' : 'fail'}`}>
-              <button className="pc-history-cmd mono" title={t('parallel.historyFill')} onClick={() => setCmd(entry.command)}>
-                {entry.ok ? '' : '✗ '}
-                {entry.command}
-              </button>
-              <span className="pc-history-meta">{entry.servers.join(', ')}</span>
-              <time>{new Date(entry.at).toLocaleString()}</time>
-              <button className="btn mini" title={t('parallel.historyDelete')} onClick={async () => { await api?.cmdHistoryDelete(entry.id); void loadHistory(); }}>
-                <Trash2 size={12} />
-              </button>
-            </div>
-          ))
-        )}
+    </section>
+    {error && <div className="pc-error" role="alert">{error}
+      <button className="btn mini" onClick={() => void refresh()}>{t('transfer.retryBtn')}</button>
+    </div>}
+    {snapshot ? <>
+      <div className="pc-summary">
+        <span className="pc-out-status" data-status={snapshot.status} role="status">{t('research.statuses.' + snapshot.status)}</span>
+        <code className="mono" title={snapshot.command}>{snapshot.command}</code>
+        {!running && <button className="btn mini" disabled={busy} onClick={() => void perform('clear')}>
+          <Trash2 size={13} /> {t('parallel.clearOutput')}
+        </button>}
       </div>
-    </div>
-  );
+      {snapshot.status === 'stopped' && <div className="pc-notice">{t('parallel.stopNote')}</div>}
+      {snapshot.historySkipped && <div className="pc-notice">{t('parallel.skipped')}</div>}
+      {snapshot.historyError && <div className="pc-error" role="alert">{t('workbench.historySaveFail')}</div>}
+      <div className="pc-outputs">{snapshot.rows.map(row => <Output key={snapshot.runId + row.serverId} row={row} />)}</div>
+    </> : !error && <div className="pc-empty">{t(ready ? 'parallel.emptyHint' : 'research.loading')}</div>}
+    {history && <CommandHistoryDrawer disabled={locked} lastResult={running ? undefined : snapshot?.runId}
+      onClose={() => setHistory(false)} onFill={command => {
+        setCmd(command);
+        setHistory(false);
+        requestAnimationFrame(() => input.current?.focus());
+      }} />}
+  </div>;
 }

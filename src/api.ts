@@ -5,6 +5,9 @@ import type {
   HistoryQuery,
   HistoryResult,
   CommandHistoryEntry,
+  ParallelData,
+  ParallelDone,
+  ParallelSnapshot,
   ConfigChange,
   DevSyncPair,
   DirListing,
@@ -55,14 +58,16 @@ interface Api {
   setMonitoringHidden: (hidden: boolean) => Promise<boolean>;
   kill: (id: string, pid: number, signal: 'TERM' | 'KILL', expectedStartTicks?: string) => Promise<{ ok: boolean; error?: string }>;
   restartService: (id: string, service: string) => Promise<{ ok: boolean; error?: string }>;
-  exec: (id: string, cmd: string) => Promise<IpcResult<{ stdout: string; stderr: string }>>;
+  exec: (id: string, cmd: string) => Promise<IpcResult<{ stdout: string; stderr: string; code: number | null; signal: string | null }>>;
   onKeyboardInteractive: (cb: (data: { reqId: string; title: string; prompts: string[] }) => void) => () => void;
   submitInteractive: (reqId: string, answers: string[]) => Promise<boolean>;
 
+  parallelCurrent: () => Promise<ParallelSnapshot | null>;
+  parallelClear: (runId: string) => Promise<boolean>;
   parallelRun: (ids: string[], cmd: string) => Promise<IpcResult<string>>;
-  parallelStop: (runId: string) => Promise<unknown>;
-  onParallelData: (cb: (d: { runId: string; serverId: string; text?: string; done?: boolean }) => void) => () => void;
-  onParallelDone: (cb: (d: { runId: string }) => void) => () => void;
+  parallelStop: (runId: string) => Promise<boolean>;
+  onParallelData: (cb: (d: ParallelData) => void) => () => void;
+  onParallelDone: (cb: (d: ParallelDone) => void) => () => void;
 
   forwardingsList: () => Promise<ForwardingRule[]>;
   forwardingsUpsert: (rule: Partial<ForwardingRule>) => Promise<IpcResult<string>>;

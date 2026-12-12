@@ -81,6 +81,9 @@ async function checkWorkflow(browser, url) {
       const f = window.__fixture;
       f.snippetPending = [];
       window.api = new Proxy(window.api, { get(target, key) {
+        if (key === 'exec') return () => new Promise(resolve => {
+          f.answerCommand = () => resolve({ ok: false, data: { stdout: 'stdout', stderr: 'stderr', code: 7 }, error: 'Exit code 7' });
+        });
         if (key === 'snippetsList') return () => new Promise((resolve) => f.snippetPending.push(resolve));
         if (key === 'snippetsSet') return async (list) => { f.saved = list; f.callbacks.onSnippetsChanged?.(list); return true; };
         if (key === 'forwardingsList') return () => new Promise((resolve) => { f.resolveRules = resolve; });
@@ -144,6 +147,17 @@ async function checkWorkflow(browser, url) {
     const choices = page.getByRole('combobox', { name: server.quickCommands });
     await choices.waitFor();
     assert.deepEqual(await choices.locator('option').allTextContents(), [server.quickCommands, 'Updated']);
+    await choices.selectOption('cmd');
+    await page.waitForFunction(() => window.__fixture.answerCommand);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__fixture.answerCommand());
+    await page.waitForFunction(() => !document.querySelector('.main select.mini:disabled'));
+    assert.equal(await page.locator('.dialog pre').count(), 0, 'late result must not reopen the dismissed dialog');
+    await choices.selectOption('cmd');
+    await page.evaluate(() => window.__fixture.answerCommand());
+    await page.locator('.dialog [role="alert"]').filter({ hasText: 'Exit code 7' }).waitFor();
+    assert.match(await page.locator('.dialog pre').innerText(), /stdout\s+stderr/);
+    await page.keyboard.press('Escape');
     await page.evaluate(() => window.__fixture.callbacks.onSnippetsChanged([]));
     await choices.waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
@@ -154,8 +168,113 @@ async function checkWorkflow(browser, url) {
   } finally { await page.close(); }
 }
 
+async function checkParallel(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 950, height: 700 }, colorScheme: 'light', reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.setDefaultTimeout(7000);
+  page.setDefaultNavigationTimeout(30000);
+  try {
+    await page.addInitScript(installFixture, 'en');
+    await page.addInitScript(() => {
+      const f = window.__fixture;
+      f.run = null;
+      f.attempts = 0;
+      f.history = ['new', 'old', 'x'.repeat(4096)].map((command, i) => ({
+        id: String(i), at: Date.now(), command, servers: ['Demo training'], source: 'parallel', ok: i === 0,
+      }));
+      const actions = {
+        parallelCurrent: async () => structuredClone(f.run),
+        parallelRun: async (ids, command) => {
+          f.attempts++;
+          const row = { serverId: ids[0], name: 'Demo training', text: '', truncated: false, status: 'running', code: null, signal: null };
+          f.run = { runId: '42', revision: 0, rows: [row], command, status: 'running', historyError: false, historySkipped: false };
+          return { ok: true, data: f.run.runId };
+        },
+        parallelStop: async () => {
+          Object.assign(f.run, { status: 'stopped', revision: 4 });
+          f.run.rows[0].status = 'stopped';
+          f.callbacks.onParallelData({ ...f.run.rows[0], text: '', retained: f.run.rows[0].text.length, runId: '42', revision: 3, done: true });
+          f.callbacks.onParallelDone({ runId: '42', status: 'stopped', historyError: false, historySkipped: false, revision: 4 });
+          return true;
+        },
+        parallelClear: async () => { f.run = null; return true; },
+        cmdHistoryList: async query => {
+          if (query === 'old') await new Promise(resolve => { f.release = resolve; });
+          return { ok: true, data: f.history.filter(h => h.command.includes(query)) };
+        },
+        cmdHistoryDelete: async () => ({ ok: false, error: 'write denied' }),
+        cmdHistoryClear: async () => { f.history = []; return { ok: true, data: true }; },
+      };
+      window.api = new Proxy(window.api, { get: (target, key) => actions[key] || target[key] });
+    });
+    await page.goto(url);
+    await emitSamples(page);
+    const routes = page.locator('.nav > button');
+    await routes.nth(1).click();
+    await page.locator('.pc-server').first().click();
+    const input = page.locator('.pc-cmd input');
+    await input.fill('sample');
+    await input.press('Enter');
+    await page.locator('.pc-out[data-status="running"]').waitFor();
+    assert(await input.isDisabled());
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => {
+      const f = window.__fixture;
+      f.run.revision = 1; f.run.rows[0].text = 'first';
+      f.callbacks.onParallelData({ ...f.run.rows[0], runId: '42', retained: 5, revision: 1 });
+    });
+    const output = page.locator('.pc-out-body');
+    await output.filter({ hasText: 'first' }).waitFor();
+    await routes.first().click();
+    await output.waitFor({ state: 'hidden' });
+    await page.evaluate(() => {
+      const f = window.__fixture;
+      f.run.revision = 2; f.run.rows[0].text = 'first\nsecond';
+    });
+    await routes.nth(1).click();
+    await output.waitFor();
+    assert.equal(await output.innerText(), 'first\nsecond');
+    await page.evaluate(() => {
+      window.__fixture.callbacks.onParallelData({ runId: 'old', revision: 4, serverId: 'fake1', text: 'stale' });
+    });
+    await page.locator('.pc-toolbar button').click();
+    await page.locator('.pc-out[data-status="stopped"]').waitFor();
+    assert.equal(await page.evaluate(() => window.__fixture.attempts), 1);
+    assert.equal(await output.innerText(), 'first\nsecond');
+    await page.locator('.pc-history-toggle').click();
+    await page.locator('.pc-history-row').first().waitFor();
+    await page.locator('.sheet-grip').press('Home');
+    assert(await page.locator('.pc-history-cmd').last().isDisabled());
+    assert(await page.locator('.pc-history').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    const search = page.locator('.pc-search input');
+    await search.fill('old');
+    await page.waitForFunction(() => window.__fixture.release);
+    await search.fill('new');
+    await page.waitForFunction(() => document.querySelectorAll('.pc-history-row').length === 1);
+    await page.evaluate(() => window.__fixture.release());
+    await page.locator('.pc-history-row .sheet-icon').first().click();
+    await page.locator('.pc-history .pc-error').filter({ hasText: 'write denied' }).waitFor();
+    await page.locator('.pc-history-cmd').first().click();
+    assert.equal(await input.inputValue(), 'new');
+    await page.locator('.pc-history-toggle').click();
+    await page.locator('.pc-history-clear').click();
+    await page.locator('.pc-history-confirm .primary').click();
+    await page.locator('.pc-history-empty').filter({ hasText: 'No commands' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.pc-summary .btn').click();
+    await output.waitFor({ state: 'detached' });
+    assert.deepEqual(errors, []);
+    console.log('PASS parallel execution, navigation, stop, late updates, search order, truncation, delete failure and explicit clearing');
+  } catch (error) {
+    await page.screenshot({ path: 'test-artifacts/parallel-failure.png' });
+    console.error(errors); throw error;
+  } finally { await page.close(); }
+}
+
 async function verify(browser, url) {
   await checkWorkflow(browser, url);
+  await checkParallel(browser, url);
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce' });
   const errors = [];
   page.setDefaultTimeout(5000);

@@ -28,6 +28,30 @@ Open **Settings → Workflow**. Give each quick command a name and a command,
 then save. The list at the top of an open server updates immediately.
 Selecting a command runs it on that server. Delete an unwanted row explicitly.
 Closing the drawer with unsaved command changes asks you to confirm.
+A failed command shows its error alongside any available output.
+Closing a result dialog leaves the command running until it exits or times out.
+
+## Parallel commands
+
+Select the online servers you intend to use, enter the command and choose
+**Run**. Each column shows its own output and exit status. Only exit code 0
+without a termination signal counts as success. **Stop** closes the local
+SSH channels. A remote process can continue running, so check its state
+before starting it again.
+
+You can leave this page while a command runs. The most recent result stays
+in memory until you start another command, clear the output or exit the app.
+Long output keeps its tail and shows a truncation notice.
+
+Open [Command history](../assets/screenshots/commands.png) to search by
+command or server. Selecting an entry fills the input. Check the targets
+before pressing **Run**. The history file stores the last 200 commands
+locally, without their output. Recognized sensitive parameters skip history,
+but detection is incomplete. Keep secrets out of the command line. Truncated
+commands cannot be reused. **Clear history** removes entries for all servers
+after confirmation. **Clear output** discards the current in-memory result.
+
+## Local forwarding
 
 For forwarding, select the SSH server and enter a local port, a host as seen
 from the server and its remote port. Choose **Add**. The listener binds to

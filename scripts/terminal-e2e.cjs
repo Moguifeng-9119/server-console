@@ -37,7 +37,12 @@ async function main() {
   try {
     echo = net.createServer((socket) => { echoSockets.add(socket); socket.on('error', () => {}); socket.pipe(socket); socket.once('close', () => echoSockets.delete(socket)); });
     const remotePort = await listen(echo);
-    sshd = await createFakeSshd({port: 0, root: path.join(tmp, 'srv'), credentials: {username: 'fixture', password: 'fixture'}, tcpPorts: [remotePort], onWindowChange: (info) => sizes.push(info)});
+    sshd = await createFakeSshd({port: 0, root: path.join(tmp, 'srv'), credentials: {username: 'fixture', password: 'fixture'}, tcpPorts: [remotePort], onWindowChange: (info) => sizes.push(info),
+      onExec: (cmd, stream) => {
+        if (cmd !== 'fixture-short') return false;
+        stream.write('stdout marker'); stream.stderr.write('stderr marker\n');
+        stream.exit(7); stream.end(); return true;
+      }});
     application = await _electron.launch({executablePath: path.resolve(exe), env: {...process.env, SC_USER_DATA: path.join(tmp, 'userdata')}, timeout: 30000});
     const version = await application.evaluate(({app}) => app.getVersion());
     assert.equal(version, JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'))).version, 'Packaged app must match current source version');
@@ -244,6 +249,30 @@ async function main() {
     await page.evaluate(() => window.api.snippetsSet([]));
     assert.deepEqual(await page.evaluate(() => window.api.snippetsList()), []);
     pass('command snippets publish committed changes, reject incomplete rows and allow explicit clearing');
+    const result = await within(page.evaluate(async (id) => {
+      const client = window.api;
+      const quick = await client.exec(id, 'fixture-short');
+      const events = [];
+      const off = client.onParallelData(event => events.push(event));
+      let unsubscribe;
+      const done = new Promise(resolve => { unsubscribe = client.onParallelDone(resolve); });
+      const start = await client.parallelRun([id], 'fixture-short');
+      if (!start.ok) throw new Error(start.error);
+      const end = await done;
+      off(); unsubscribe();
+      const current = await client.parallelCurrent();
+      const history = await client.cmdHistoryList('fixture-short');
+      const cleared = await client.parallelClear(start.data);
+      return { quick, events, end, current, history, cleared, after: await client.parallelCurrent() };
+    }, server.id), 'Parallel SSH command did not finish');
+    assert.equal(result.quick.ok, false); assert.equal(result.quick.data.code, 7);
+    assert.equal(result.quick.data.stdout, 'stdout marker'); assert.equal(result.quick.data.stderr, 'stderr marker\n');
+    assert.equal(result.events.map(e => e.text).join(''), 'stdout markerstderr marker\n');
+    assert(result.events.at(-1).done); assert.equal(result.events.at(-1).code, 7);
+    assert.equal(result.current.status, 'failed'); assert.equal(result.current.runId, result.end.runId);
+    assert.equal(result.current.rows[0].text, 'stdout markerstderr marker\n');
+    assert.equal(result.history.data[0].ok, false); assert(result.cleared); assert.equal(result.after, null);
+    pass('short SSH commands preserve both streams and report a nonzero exit in quick actions, parallel results and history');
     // Main-process collection persists independently of renderer timers.
     await page.clock.pauseAt(new Date(Date.now() + 1000));
     const history = {'native-fixture': [{at: Date.now() - 10000, value: 42}, {at: Date.now() - 5000, value: 42}, {at: Date.now(), value: null}]};

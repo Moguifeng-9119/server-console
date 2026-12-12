@@ -145,6 +145,8 @@ async function main() {
     await page.locator('.pc-server').first().click();
     await page.locator('.pc-cmd input').fill('nvidia-smi');
     await page.locator('.pc-toolbar button.primary').click();
+    await page.locator('.pc-out[data-status="succeeded"]').first().waitFor({ timeout: 15000 });
+    await page.locator('.pc-history-toggle').click();
     await waitUntil(async () => (await page.locator('.pc-history-row').count()) > 0, '并行历史未出现', 15000);
     const historyText = await page.locator('.pc-history-row').first().innerText();
     assert(historyText.includes('nvidia-smi'), '历史未记录命令');

@@ -223,7 +223,29 @@ export interface ConfigChange {
 
 // 主进程 wrap() 的统一返回
 export interface DevSyncPair { id: string; localDir: string; serverId: string; remoteDir: string; excludes: string[]; enabled: boolean; lastSyncAt: number; lastFiles: string[]; lastError: string; status?: 'changed' | 'queued' | 'uploading' | 'done' | 'error' | 'watching' | 'paused'; lastQueuedAt?: number }
-export interface CommandHistoryEntry { id: string; at: number; command: string; servers: string[]; source: string; ok: boolean }
+export type CommandStatus = 'running' | 'succeeded' | 'failed' | 'stopped' | 'unknown';
+export interface ParallelOutput {
+  serverId: string;
+  name: string;
+  text: string;
+  truncated: boolean;
+  status: CommandStatus;
+  code: number | null;
+  signal: string | null;
+  error?: string;
+}
+export interface ParallelSnapshot {
+  runId: string;
+  revision: number;
+  command: string;
+  rows: ParallelOutput[];
+  status: Exclude<CommandStatus, 'unknown'>;
+  historyError: boolean;
+  historySkipped: boolean;
+}
+export type ParallelData = ParallelOutput & { runId: string; revision: number; retained: number; done: boolean };
+export type ParallelDone = Omit<ParallelSnapshot, 'rows' | 'command'>;
+export interface CommandHistoryEntry { status?: ParallelSnapshot['status']; truncated?: boolean; id: string; at: number; command: string; servers: string[]; source: string; ok: boolean }
 export interface StatusPageInfo { enabled: boolean; running: boolean; token: string; port: number; url: string; urls: string[] }
 export interface UpdateStatus { available: boolean; version?: string; downloading?: boolean; percent?: number; downloaded?: boolean; error?: string; checked?: boolean }
 export interface IpcResult<T> {

@@ -21,6 +21,8 @@
 
 - [설정 → 외관](assets/screenshots/settings-en.png)에서 밝은 테마와 ‘유리’를 선택하면 Windows 투명도 설정을 바꿀 필요가 없습니다. 중지한 포트 전달은 다시 시작해도 꺼져 있습니다. 빠른 명령을 저장하면 서버 화면에 바로 반영됩니다.
 
+- 병렬 명령은 서버별 출력과 종료 상태를 표시합니다. 화면을 전환해도 최근 결과를 확인할 수 있으며 [명령 기록](assets/screenshots/commands.png)에서 서버나 명령을 검색할 수 있습니다.
+
 - [원격 편집기](assets/screenshots/editor.png)에서 YAML, JSON, Python 변경 사항을 비교하고 대용량 로그를 블록 단위로 검색하세요. [개인 대기열](assets/screenshots/queue.png)에서 순서를 바꾸고 Slurm 스크립트 미리 보기, 제출, 상태 확인 및 본인의 단일 작업 취소를 할 수 있습니다.
 
 - 모니터링 소스에서 SSH 직접 연결 또는 [상시 수집기](docs/HEADLESS-MONITOR.md)를 선택합니다. 알림에서 웹훅과 Feishu의 [전송 기록](assets/screenshots/deliveries.png)을 확인하세요.

@@ -12,6 +12,12 @@ on subsequent launches. A failed bind leaves the rule available to retry.
 Saved quick commands update immediately in the current server header.
 Incomplete rows stay visible until you finish or delete them.
 
+Quick commands and parallel runs now check exit codes and signals.
+Short commands retain both output streams. Leaving the page preserves
+the latest parallel result. Search by command or server in the new
+[history drawer](https://github.com/Moguifeng-9119/server-console/blob/v0.22.1/assets/screenshots/commands.png).
+Stopping output closes the SSH channel. The remote process may continue.
+
 The dashboard, drawers, editor and walkthrough use the same light palette.
 Severity labels and small indicators carry the remaining color.
 

@@ -21,6 +21,8 @@
 
 - Dans [Paramètres → Apparence](assets/screenshots/settings-en.png), choisissez le thème clair et « Verre » sans modifier la transparence de Windows. Les tunnels arrêtés restent désactivés au redémarrage. La liste des commandes rapides se met à jour dès l’enregistrement.
 
+- Les commandes parallèles affichent la sortie et le statut de chaque serveur. Le dernier résultat reste visible à votre retour. Recherchez une commande ou un serveur dans [l’historique](assets/screenshots/commands.png).
+
 - Comparez les modifications YAML, JSON et Python dans l’[éditeur distant](assets/screenshots/editor.png). Recherchez par blocs dans les grands journaux et ordonnez les tâches dans [votre file](assets/screenshots/queue.png). Prévisualisez les scripts Slurm, soumettez et suivez les tâches, puis confirmez l’annulation de vos propres tâches individuelles.
 
 - Choisissez SSH direct ou un [collecteur permanent](docs/HEADLESS-MONITOR.md) comme source. Consultez les [envois](assets/screenshots/deliveries.png) et les tentatives Webhook et Feishu dans les alertes.

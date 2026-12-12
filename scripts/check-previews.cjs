@@ -6,7 +6,7 @@ const path = require('node:path');
 const sharp = require('sharp');
 
 const assets = path.resolve(__dirname, '../assets');
-const statusViews = new Set(['editor', 'experiments', 'gpu-matrix', 'gpu-panel', 'gpu-processes', 'reproducibility', 'deliveries']);
+const statusViews = new Set(['editor', 'experiments', 'gpu-matrix', 'gpu-panel', 'gpu-processes', 'reproducibility', 'deliveries', 'commands']);
 let minimumLight = 1, maximumColor = 0;
 async function check(source, name, options = {}) {
   const { data, info } = await sharp(source, options).toColourspace('srgb').removeAlpha().raw().toBuffer({ resolveWithObject: true });

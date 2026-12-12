@@ -19,6 +19,7 @@ const { TieredScheduler } = require('./monitoring/scheduler.cjs');
 const { HistoryAggregator } = require('./monitoring/history-aggregator.cjs');
 const { HistoryWriter } = require('./history-writer.cjs');
 const { TextEditor } = require('./text-editor.cjs');
+const { ParallelCommands, quickCommand } = require('./parallel-commands.cjs');
 const { TextReader } = require('./text-reader.cjs');
 const { createFrame, computeDelta } = require('./monitoring/protocol.cjs');
 
@@ -254,7 +255,7 @@ function registerIpc() {
 
   const textEditor = new TextEditor({ getConnection: getConn, getStaging: () => transfers.staging });
   const assertUnused = (id) => {
-    if (textEditor.hasLive(id) || inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings, sources })) throw new Error(lang.t('serverInUse'));
+    if (parallel.hasLive(id) || textEditor.hasLive(id) || inUse(id, { workbench, transfers, devsync, syncPlanner, forwardings, sources })) throw new Error(lang.t('serverInUse'));
   };
   const resetConnection = (id) => {
     closeServerTerminals(id); clearTelemetry(id); pool.remove(id);
@@ -335,11 +336,10 @@ function registerIpc() {
   });
 
   // 通用命令执行（快速命令片段等）：30s 超时，返回 stdout/stderr
-  ipcMain.handle('ssh:exec', wrap(async ({ id, cmd }) => {
-    const conn = await getConn(id);
-    const { stdout, stderr } = await conn.exec(String(cmd), 30000);
-    return { stdout, stderr };
-  }));
+  ipcMain.handle('ssh:exec', async (_event, { id, cmd }) => {
+    try { return await quickCommand(await getConn(id), cmd); }
+    catch (error) { return { ok: false, error: error.message }; }
+  });
 
   // ============ 本机文件对话框 ============
   ipcMain.handle('dialog:openFiles', async () => {
@@ -469,80 +469,13 @@ function registerIpc() {
   ipcMain.handle('cmdhistory:list', wrap((req) => cmdHistory.list(req && typeof req === 'object' ? req.query : '')));
   ipcMain.handle('cmdhistory:delete', wrap(({ id }) => cmdHistory.remove(String(id || ''))));
   ipcMain.handle('cmdhistory:clear', wrap(() => cmdHistory.clear()));
-  const parallelRuns = new Map(); // runId -> { stop, remaining }
-  ipcMain.handle(
-    'parallel:run',
-    wrap(async ({ ids, cmd }) => {
-      const runId = `pc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const command = String(cmd || '').trim();
-      if (!command) throw new Error(lang.t('commandEmpty'));
-      if (!ids.length) throw new Error(lang.t('serverSelect'));
-      const histState = { failures: 0, results: 0 };
-      const buf = new Map(); // serverId -> 待发送文本
-      let remaining = ids.length;
-      const flush = setInterval(() => {
-        for (const [serverId, text] of buf) {
-          if (text) {
-            buf.set(serverId, '');
-            broadcast('parallel:data', { runId, serverId, text });
-          }
-        }
-      }, 250);
-      const finishOne = (serverId, failed = false) => {
-        broadcast('parallel:data', { runId, serverId, done: true });
-        histState.results += 1;
-        if (failed) histState.failures += 1;
-        remaining -= 1;
-        if (remaining <= 0) {
-          clearInterval(flush);
-          parallelRuns.delete(runId);
-          broadcast('parallel:done', { runId });
-          try {
-            cmdHistory.record({ command, servers: ids.map((sid) => servers.find((s) => s.id === sid)?.name || sid), source: 'parallel', ok: histState.failures === 0 && histState.results === ids.length });
-          } catch { /* 历史写入失败不影响执行结果 */ }
-        }
-      };
-      const run = { stop: () => clearInterval(flush), remaining: ids.length, streams: new Set() };
-      parallelRuns.set(runId, run);
-      for (const id of ids) {
-        (async () => {
-          try {
-            const conn = await getConn(id);
-            const res = await conn.execStream(command, {
-              timeout: 0,
-              onStream: (stream) => run.streams.add(stream),
-              onLine: (line) => {
-                const cur = buf.get(id) || '';
-                buf.set(id, cur + line + '\n');
-              },
-            });
-            if (res.stderr) buf.set(id, (buf.get(id) || '') + res.stderr);
-            finishOne(id);
-          } catch (e) {
-            buf.set(id, (buf.get(id) || '') + `[${lang.t('error')}] ${e.message}\n`);
-            finishOne(id, true);
-          }
-        })();
-      }
-      return runId;
-    }),
-  );
-  ipcMain.handle('parallel:stop', (_e, runId) => {
-    const run = parallelRuns.get(String(runId));
-    if (run) {
-      for (const s of run.streams) {
-        try {
-          s.close();
-        } catch {
-          /* noop */
-        }
-      }
-      run.stop();
-      parallelRuns.delete(String(runId));
-      broadcast('parallel:done', { runId: String(runId) });
-    }
-    return true;
+  const parallel = new ParallelCommands({
+    getServer: getCfg, getConnection: getConn, record: entry => cmdHistory.record(entry), emit: broadcast,
   });
+  ipcMain.handle('parallel:run', wrap(({ ids, cmd }) => parallel.start(ids, cmd)));
+  ipcMain.handle('parallel:current', () => parallel.current());
+  ipcMain.handle('parallel:stop', (_event, runId) => parallel.stop(runId));
+  ipcMain.handle('parallel:clear', (_event, runId) => parallel.clear(runId));
 
   // ============ 快速命令片段 ============
   const { StateFile, records } = require('./state-file.cjs');

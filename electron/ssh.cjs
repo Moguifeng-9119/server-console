@@ -349,17 +349,20 @@ class Connection {
   }
 
   /** @param {string} cmd
-   * @param {{ onLine?: (line: string) => void; onStream?: (stream: unknown) => void; timeout?: number }=} opts
+   * @param {{ onLine?: (line: string) => void; onOutput?: (text: string) => void; onStream?: (stream: unknown) => void; signal?: AbortSignal; timeout?: number }=} opts
    */
   execStream(cmd, opts = {}) {
     return this._execute(cmd, { ...opts, streaming: true });
   }
 
   /** @param {string} cmd
-   * @param {{ onLine?: (line: string) => void; onStream?: (stream: unknown) => void; timeout?: number; streaming?: boolean }} opts
+   * @param {{ onLine?: (line: string) => void; onOutput?: (text: string) => void; onStream?: (stream: unknown) => void; signal?: AbortSignal; timeout?: number; streaming?: boolean }} opts
    */
-  async _execute(cmd, { onLine, onStream, timeout = 0, streaming = false }) {
+  async _execute(cmd, { onLine, onOutput, onStream, signal: cancellation, timeout = 0, streaming = false }) {
+    cancellation?.throwIfAborted();
     await this.connect();
+    // Other channels may share this handshake. Cancel only this request.
+    cancellation?.throwIfAborted();
     const generation = this.generation, client = this.client;
     const stale = () => this.generation !== generation || this.client !== client;
     const limit = streaming ? 256 * 1024 : 16 * 1024 * 1024;
@@ -367,14 +370,17 @@ class Connection {
       let channel, settled = false, out = '', errOut = '', line = '', exitCode, exitSignal;
       const output = new StringDecoder('utf8'), diagnostics = new StringDecoder('utf8');
       const close = () => { try { channel?.close(); } catch { /* Channel is already gone. */ } };
+      const abort = () => fail(new Error(lang.t('aborted')));
       const fail = (error) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        cancellation?.removeEventListener('abort', abort);
         reject(stale() ? Object.assign(new Error('SSH connection was replaced'), { staleConnection: true }) : error);
         close();
       };
       const timer = timeout ? setTimeout(() => fail(new Error(lang.t('timeout'))), timeout) : null;
+      cancellation?.addEventListener('abort', abort, { once: true });
       const append = (text, stderr = false) => {
         if (settled) return;
         if (stale()) return fail(new Error('Stale SSH result'));
@@ -385,7 +391,10 @@ class Connection {
           if (out.length > limit * 2) out = out.slice(-limit);
           if (errOut.length > limit * 2) errOut = errOut.slice(-limit);
         }
-        if (!onLine || stderr) return;
+        if (onOutput && text) {
+          try { onOutput(text); } catch (error) { fail(error); return; }
+        }
+        if (!onLine || stderr || settled) return;
         const lines = (line + text).split('\n');
         line = lines.pop().slice(-limit);
         try { for (const row of lines) onLine(row.replace(/\r$/, '')); }
@@ -410,6 +419,7 @@ class Connection {
             catch (error) { return fail(error); }
             settled = true;
             clearTimeout(timer);
+            cancellation?.removeEventListener('abort', abort);
             resolve({ stdout: out.slice(-limit), stderr: errOut.slice(-limit), code: code ?? exitCode, signal: signal ?? exitSignal });
           });
           try { onStream?.(stream); } catch (error) { fail(error); }

@@ -97,6 +97,15 @@ async function browserChecks() {
           await checkBounds(page, '.topbar button', label);
           await checkOverflow(page, '.topbar,.content,.sidebar,.sidebar-foot', label);
           await settings(page, locale, label, sidebar === 480); await transfer(page, label);
+          await page.locator('.nav > button').nth(1).click();
+          await page.locator('.pc-history-toggle').waitFor();
+          await checkOverflow(page, '.pc,.pc-top,.pc-panel,.pc-servers,.pc-toolbar,.content', label + ' parallel commands');
+          await page.locator('.pc-history-toggle').click();
+          await page.locator('#commands-title').waitFor();
+          await page.locator('.sheet-grip').press('Home');
+          await checkBounds(page, '.sheet-header button,.pc-search input', label + ' command history');
+          await checkOverflow(page, '.sheet,.sheet-header,.pc-history-tools,.pc-history', label + ' command history');
+          await page.keyboard.press('Escape');
           await page.locator('.nav-files').first().click(); await page.waitForSelector('.fm-table');
           await checkOverflow(page, '.fm,.fm-toolbar,.fm-panes', label + ' files');
           await page.locator('.fm-pane').last().locator('input[type=checkbox]').first().check();

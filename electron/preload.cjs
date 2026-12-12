@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('api', {
   submitInteractive: (reqId, answers) => ipcRenderer.invoke('ssh:interactive-reply', { reqId, answers }),
 
   // 并行命令
+  parallelCurrent: () => ipcRenderer.invoke('parallel:current'),
+  parallelClear: (runId) => ipcRenderer.invoke('parallel:clear', runId),
   parallelRun: (ids, cmd) => ipcRenderer.invoke('parallel:run', { ids, cmd }),
   parallelStop: (runId) => ipcRenderer.invoke('parallel:stop', runId),
   onParallelData: (cb) => {

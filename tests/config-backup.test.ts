@@ -38,7 +38,7 @@ describe('configuration presentation migration', () => {
     expect(readSessionNames('{"t1":"Lab"}')).toEqual({ t1: 'Lab' });
   });
   it('round trips recognized drawer and workspace preferences without copying other stored values', () => {
-    const layout = { 'sc.panel.editor.width': '922', 'sc.term.ratio.host-1.columns': '60', 'sc.term.ratio.host-1.rows': '40',
+    const layout = { 'sc.panel.editor.width': '922', 'sc.panel.commands.width': '540', 'sc.term.ratio.host-1.columns': '60', 'sc.term.ratio.host-1.rows': '40',
       'sc.fm.split': '25', 'sc.sidebar.w': '320', 'sc.navHidden': '0', 'sc.opaque': '1', 'sc.homeView': 'experiments',
       'sc.history.range': '604800000', 'sc.gpu.matrix': 'true', 'sc.panel.workspace.width': '420',
       'sc.thresholds': '{"warn":35,"high":60,"crit":100}', 'sc.tempAlert': '98' };

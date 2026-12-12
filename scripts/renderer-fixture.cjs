@@ -16,6 +16,8 @@ function installFixture(language = 'en') {
       return () => { listeners[key].delete(fn); if (!listeners[key].size) delete callbacks[key]; };
     };
     return (...args) => {
+      if (key === 'parallelCurrent') return Promise.resolve(null);
+      if (key === 'cmdHistoryList') return Promise.resolve({ ok: true, data: [] });
       if (key === 'historyQuery') {
         const query = args[0]; (window.__fixture.historyRequests ||= []).push(query);
         const end = query.end || Date.now(), start = end - query.rangeMs;

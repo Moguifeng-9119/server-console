@@ -5,6 +5,7 @@
 - Choose System, Glass or Solid panels in Settings → Appearance. Keep high contrast opaque and preserve the previous transparency setting on upgrade.
 - Save a manual stop for SSH forwarding, show failed restores and close local clients when the SSH connection ends. Only enable new rules after the local port binds.
 - Protect quick commands against slow loading and incomplete saves. Refresh the active server's list immediately after a change.
+- Preserve quick and parallel command output, check exit codes and signals, prevent duplicate starts and retain results across navigation. Search command history in its own resizable drawer.
 - Improve narrow settings forms, keyboard access, translated labels and the light walkthrough.
 
 ## 0.22.0 — 2026-12-12

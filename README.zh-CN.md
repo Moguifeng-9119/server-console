@@ -21,6 +21,8 @@
 
 - 在[设置 → 外观](assets/screenshots/settings.png)中将主题设为“浅色”、面板效果设为“玻璃”。无需修改 Windows 的透明效果。手动停止的端口转发重启后仍保持关闭，保存快捷命令后服务器页立即更新。
 
+- 并行命令按服务器显示退出状态和输出。切换页面后可继续查看最近一轮结果，打开[命令历史](assets/screenshots/commands.png)可按命令或服务器搜索。
+
 - 用[远程编辑器](assets/screenshots/editor.png)修改 YAML、JSON 和 Python，保存前并排核对差异。大日志可分块搜索。[个人队列](assets/screenshots/queue.png)支持排序和失败暂停。Slurm 支持预览脚本、提交、跟踪和确认取消自己的单个作业。
 
 - 在工作台的“监控来源”里选择 SSH 直连或[常驻采集器](docs/HEADLESS-MONITOR.md)。在[告警中心](assets/screenshots/deliveries.png)查看 Webhook 和飞书通知的送达、重试与待确认状态。

@@ -21,6 +21,8 @@
 
 - En [Ajustes → Apariencia](assets/screenshots/settings-en.png), elige el tema claro y «Vidrio» sin cambiar la transparencia de Windows. Los túneles detenidos siguen desactivados tras reiniciar. Los comandos rápidos se actualizan en la vista del servidor al guardarlos.
 
+- Las órdenes paralelas muestran el estado y la salida de cada servidor. Al volver, verás el último resultado. Busca por servidor o comando en el [historial](assets/screenshots/commands.png).
+
 - Compara cambios de YAML, JSON y Python en el [editor remoto](assets/screenshots/editor.png), busca por bloques en registros grandes y ordena tareas en [tu cola](assets/screenshots/queue.png). Revisa scripts de Slurm, envía trabajos, consulta su estado y confirma la cancelación de tus trabajos individuales.
 
 - Elige SSH directo o un [recolector permanente](docs/HEADLESS-MONITOR.md). Revisa [entregas](assets/screenshots/deliveries.png) y reintentos de webhook y Feishu en las alertas.

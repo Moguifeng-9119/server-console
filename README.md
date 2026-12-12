@@ -21,6 +21,8 @@
 
 - Choose **Light** and **Glass** in [Settings → Appearance](assets/screenshots/settings-en.png) without changing Windows transparency settings. Stopped tunnels stay off after restart. Saving quick commands updates the current server immediately.
 
+- Parallel commands show output and exit status per server. Return to see the latest result or search [command history](assets/screenshots/commands.png) by server or command.
+
 - Review YAML, JSON and Python changes in the [remote editor](assets/screenshots/editor.png), search large logs in chunks and order tasks in a [personal queue](assets/screenshots/queue.png). Preview Slurm scripts, submit jobs, follow their status and confirm cancellation of your own individual jobs.
 
 - Switch between direct SSH and an [always-on collector](docs/HEADLESS-MONITOR.md) in [Monitoring source](assets/screenshots/collector.png). Check webhook and Feishu [delivery attempts](assets/screenshots/deliveries.png) in Alerts.

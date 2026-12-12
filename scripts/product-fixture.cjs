@@ -101,6 +101,25 @@ function installProductFixture(language) {
   const api = window.api;
   const overrides = {
     listServers: () => configs,
+    parallelCurrent: () => ({
+      runId: 'last-query', command: 'nvidia-smi --query-gpu=index,utilization.gpu,memory.used --format=csv',
+      status: 'succeeded', revision: 3, historyError: false, historySkipped: false,
+      rows: configs.slice(0, 2).map(({ id, name }, i) => ({
+        serverId: id, name, status: 'succeeded', code: 0, signal: null, truncated: false,
+        text: ['index, utilization.gpu [%], memory.used [MiB]',
+          ...samples[i].gpus.map(gpu => gpu.index + ', ' + gpu.util + ' %, ' + gpu.memUsed + ' MiB')].join('\n'),
+      })),
+    }),
+    cmdHistoryList: () => ({ ok: true, data: [
+      'nvidia-smi --query-gpu=index,utilization.gpu,memory.used --format=csv',
+      'tail -n 20 ~/vision/logs/train.log',
+      'df -h /data',
+      'git -C ~/vision log -1 --oneline',
+      'python -V && nvidia-smi -L',
+      'du -sh ~/vision/checkpoints',
+      'uptime',
+    ].map((command, index) => ({ id: 'command-' + index, command, at: now - (index + 1) ** 2 * 310000,
+      servers: [ ['Atlas', 'Orion'], ['Luna'], ['Atlas', 'Studio'], ['Orion'] ][index % 4], source: 'parallel', ok: index !== 2 })) }),
     transferList: () => tasks,
     historyLoad: () => history,
     localHome: () => 'D:/vision',

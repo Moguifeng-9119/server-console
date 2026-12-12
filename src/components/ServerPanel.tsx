@@ -302,9 +302,10 @@ export const ServerPanel = memo(function ServerPanel({
   const [restartAsk, setRestartAsk] = useState(false);
   const [svcName, setSvcName] = useState('docker');
   const [snippets, setSnippets] = useState<Array<{ id: string; name: string; cmd: string }>>([]);
-  const [snipOut, setSnipOut] = useState<{ name: string; output: string; running: boolean } | null>(null);
+  const [snipOut, setSnipOut] = useState<{ name: string; output: string; error?: string } | null>(null);
+  const [snippetBusy, setSnippetBusy] = useState(false);
   const commandGeneration = useRef(0);
-  useLayoutEffect(() => { commandGeneration.current += 1; setMenu(null); setConfirm(null); setRestartAsk(false); setSnipOut(null); }, [s.id]);
+  useLayoutEffect(() => { commandGeneration.current += 1; setMenu(null); setConfirm(null); setRestartAsk(false); setSnipOut(null); setSnippetBusy(false); }, [s.id]);
   useEffect(() => {
     if (!actionable) { setMenu(null); setConfirm(null); setRestartAsk(false); }
   }, [actionable]);
@@ -325,17 +326,24 @@ export const ServerPanel = memo(function ServerPanel({
   }, [pushToast, t]);
 
   const runSnippet = async (sn: { id: string; name: string; cmd: string }) => {
-    if (!api) return;
-    setSnipOut({ name: sn.name, output: t('server.running'), running: true });
+    if (!api || snippetBusy) return;
+    setSnippetBusy(true);
+    setSnipOut({ name: sn.name, output: t('server.running') });
     const generation = ++commandGeneration.current;
     try {
       const r = await api.exec(s.id, sn.cmd);
       if (generation !== commandGeneration.current) return;
-      if (r.ok && r.data) {
-        const out = (r.data.stdout + (r.data.stderr ? `\n${r.data.stderr}` : '')).trim() || t('server.noOutput');
-        setSnipOut({ name: sn.name, output: out, running: false });
-      } else setSnipOut({ name: sn.name, output: r.error || t('server.execFail'), running: false });
-    } catch (error) { if (generation === commandGeneration.current) setSnipOut({ name: sn.name, output: String(error), running: false }); }
+      const stdout = r.data?.stdout || '';
+      const stderr = r.data?.stderr || '';
+      const output = stdout + (stdout && stderr && !stdout.endsWith('\n') ? '\n' : '') + stderr;
+      const error = r.ok && r.data ? undefined : r.error || t('server.execFail');
+      // Closing the dialog dismisses presentation, not the in-flight command.
+      setSnipOut(prev => prev && { name: sn.name, output: output || (error ? '' : t('server.noOutput')), error });
+    } catch (error) {
+      if (generation === commandGeneration.current) setSnipOut(prev => prev && { name: sn.name, output: '', error: String(error) });
+    } finally {
+      if (generation === commandGeneration.current) setSnippetBusy(false);
+    }
   };
 
   const confirmRef = useRef<HTMLDivElement>(null);
@@ -371,7 +379,7 @@ export const ServerPanel = memo(function ServerPanel({
             value=""
             title={t('server.quickCommands')}
             aria-label={t('server.quickCommands')}
-            disabled={!!snipOut?.running}
+            disabled={snippetBusy}
             onChange={(e) => {
               const sn = snippets.find((x) => x.id === e.target.value);
               if (sn) runSnippet(sn);
@@ -545,12 +553,13 @@ export const ServerPanel = memo(function ServerPanel({
           <div className="dialog" ref={outputRef} role="dialog" aria-modal="true" aria-label={t('server.quickCommands')} tabIndex={-1} style={{ width: 680 }} onClick={(e) => e.stopPropagation()}>
             <h3>{t('server.quickTitle', {name: snipOut.name})}</h3>
             <div className="body">
+              {snipOut.error && <p className="pc-error" role="alert">{snipOut.error}</p>}
               <pre className="mono" style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 360, overflow: 'auto', fontSize: 12 }}>
                 {snipOut.output}
               </pre>
             </div>
             <div className="foot">
-              <button className="btn" onClick={() => navigator.clipboard?.writeText(snipOut.output)}>
+              <button className="btn" disabled={snippetBusy || !snipOut.output} onClick={() => navigator.clipboard?.writeText(snipOut.output)}>
                 {t('server.copyOutput')}
               </button>
               <button className="btn primary" onClick={() => setSnipOut(null)}>

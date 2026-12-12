@@ -35,7 +35,7 @@ for (const { file } of LANGS) {
     if (!local.startsWith(ROOT + path.sep) || !fs.existsSync(local)) problems.push(file + ' references missing ' + ref);
   }
   for (const link of ['assets/demo/workflow.gif', 'assets/demo/workflow.webm', 'assets/screenshots/editor.png', 'assets/screenshots/queue.png',
-    'assets/screenshots/workspace.png', 'assets/screenshots/backup.png',
+    'assets/screenshots/workspace.png', 'assets/screenshots/backup.png', 'assets/screenshots/commands.png',
     'docs/VALIDATION-' + version + '.md', 'docs/RELEASE-v' + version + '.md']) {
     if (!source.includes('(' + link + ')')) problems.push(file + ' lacks ' + link);
   }

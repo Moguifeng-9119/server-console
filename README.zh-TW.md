@@ -21,6 +21,8 @@
 
 - 在[設定 → 外觀](assets/screenshots/settings.png)中選取「淺色」主題及「玻璃」面板效果，無須變更 Windows 的透明設定。手動停止的連接埠轉送會在重新啟動後維持關閉。儲存快捷命令後，伺服器頁面會立即更新。
 
+- 平行指令會分別顯示各伺服器的輸出與結束狀態。切換頁面後仍可查看最近一次結果，並依指令或伺服器搜尋[指令記錄](assets/screenshots/commands.png)。
+
 - 用[遠端編輯器](assets/screenshots/editor.png)修改 YAML、JSON 和 Python，儲存前並排核對差異。大型日誌可分段搜尋。[個人佇列](assets/screenshots/queue.png)支援排序及失敗暫停。Slurm 支援預覽指令稿、提交、追蹤和確認取消自己的單一作業。
 
 - 在工作台的「監控來源」選擇 SSH 直連或[常駐收集器](docs/HEADLESS-MONITOR.md)。在[警示中心](assets/screenshots/deliveries.png)查看 Webhook 和飛書通知的送達與重試記錄。

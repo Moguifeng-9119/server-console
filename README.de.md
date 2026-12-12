@@ -21,6 +21,8 @@
 
 - Wähle in [Einstellungen → Darstellung](assets/screenshots/settings-en.png) das helle Design und „Glas“, ohne die Windows-Einstellungen zu ändern. Gestoppte Tunnel bleiben nach einem Neustart aus. Gespeicherte Kurzbefehle erscheinen sofort auf der Serverseite.
 
+- Parallele Befehle zeigen Ausgabe und Status pro Server. Beim Seitenwechsel bleibt das letzte Ergebnis erhalten. Der [Befehlsverlauf](assets/screenshots/commands.png) lässt sich nach Server oder Befehl durchsuchen.
+
 - Im [Remote-Editor](assets/screenshots/editor.png) Änderungen an YAML, JSON und Python vergleichen. Große Logs abschnittsweise durchsuchen und Aufgaben in der [eigenen Warteschlange](assets/screenshots/queue.png) sortieren. Slurm-Skripte prüfen, Jobs einreichen, verfolgen und eigene Einzeljobs nach Bestätigung abbrechen.
 
 - Unter „Datenquelle“ zwischen direktem SSH und [Kollektor](docs/HEADLESS-MONITOR.md) wechseln. Die [Zustellungen](assets/screenshots/deliveries.png) zeigen den Status von Webhooks und Feishu.

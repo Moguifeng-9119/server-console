@@ -198,6 +198,13 @@ async function capture(browser, url) {
     await shoot(page, 'backup');
     await page.evaluate(() => window.__fixture.callbacks.onSnapshot({ ...window.__productSamples[0], collectedAt: Date.now() }));
     await home();
+    await page.locator('.nav > button').nth(1).click();
+    await page.locator('.pc-out').first().waitFor();
+    await page.locator('.pc-history-toggle').click();
+    await page.locator('.pc-history-cmd').first().waitFor();
+    await shoot(page, 'commands');
+    await page.keyboard.press('Escape');
+    await home();
     await page.setViewportSize({ width: 940, height: 890 });
     await shoot(page, 'workbench-narrow');
     assert.deepEqual(errors, []);

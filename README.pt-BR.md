@@ -21,6 +21,8 @@
 
 - Em [Configurações → Aparência](assets/screenshots/settings-en.png), selecione o tema claro e “Vidro” sem alterar a transparência do Windows. Túneis interrompidos continuam desativados após a reinicialização. Os comandos rápidos aparecem na tela do servidor assim que são salvos.
 
+- Os comandos paralelos mostram a saída e o estado de cada servidor. O último resultado continua disponível ao voltar. Pesquise por servidor ou comando no [histórico](assets/screenshots/commands.png).
+
 - Compare alterações em YAML, JSON e Python no [editor remoto](assets/screenshots/editor.png), pesquise logs grandes por blocos e organize tarefas na [fila pessoal](assets/screenshots/queue.png). Revise scripts Slurm, envie e acompanhe trabalhos e confirme o cancelamento dos seus trabalhos individuais.
 
 - Escolha SSH direto ou um [coletor permanente](docs/HEADLESS-MONITOR.md). Consulte [entregas](assets/screenshots/deliveries.png) e novas tentativas de webhook e Feishu em Alertas.

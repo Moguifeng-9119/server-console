@@ -48,11 +48,21 @@ describe('command history', () => {
     expect(h.list()).toEqual([]);
     expect(h.remove('missing')).toBe(true);
   });
+  it('persists distinct outcomes and does not collapse server names containing commas', () => {
+    const file = path.join(tmp(), 'history.json');
+    const h = new CommandHistory({ file });
+    h.record({ command: 'test', servers: ['one,two'], status: 'unknown' });
+    h.record({ command: 'test', servers: ['one','two'], status: 'stopped' });
+    expect(new CommandHistory({ file }).init().list()).toMatchObject([
+      { status: 'stopped', ok: false }, { status: 'unknown', ok: false },
+    ]);
+  });
   it('ignores empty commands and truncates huge ones', () => {
     const h = new CommandHistory({ file: path.join(tmp(), 'command-history.json') });
     h.record({ command: '   ' });
     expect(h.list()).toEqual([]);
     h.record({ command: 'x'.repeat(5000) });
     expect(h.list()[0].command.length).toBe(4096);
+    expect(h.list()[0].truncated).toBe(true);
   });
 });
