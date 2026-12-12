@@ -111,11 +111,19 @@ export function HistoryPanel({ s }: { s: Server }) {
       {[0, 1, 2, 3, 4].map((i) => { const value = top * i / 4; return <g key={i}><line x1="70" y1={y(value)} x2="938" y2={y(value)} stroke="var(--border)" strokeDasharray="3 5" /><text x="62" y={y(value) + 4} textAnchor="end" fill="var(--text-dim)" fontSize="11">{(value / scale).toFixed(bytesMetric ? 1 : 0)}</text></g>; })}
       <text x="70" y="12" fill="var(--text-dim)" fontSize="10">{unit}</text>
       {series.map((item, index) => { const drawing = paths(item.data.points); return <g key={item.id}>{drawing.bands.map((path, i) => <path key={'b' + i} d={path} fill="none" stroke={seriesColors[index]} strokeWidth="3" opacity=".18" />)}{drawing.lines.map((path, i) => <path key={i} d={path} fill="none" stroke={seriesColors[index]} strokeDasharray={seriesDashes[index].join(" ")} strokeWidth="2" />)}</g>; })}
-      {visibleEvents.map((event) => <g key={event.id}><line x1={x(event.at)} y1="18" x2={x(event.at)} y2="252" stroke="var(--warn)" opacity=".5" strokeDasharray="2 4" /><circle cx={x(event.at)} cy="20" r="4" fill="var(--warn)"><title>{timestamp(event.at, true)} · {event.title} · {event.body}</title></circle></g>)}
       {hover != null && <line x1={x(hover)} y1="18" x2={x(hover)} y2="252" stroke="var(--text-dim)" strokeDasharray="3 3" />}
       {dragStart != null && hover != null && <rect x={x(Math.min(dragStart, hover))} y="18" width={Math.abs(x(hover) - x(dragStart))} height="234" fill="var(--accent)" opacity=".12" />}
       {[0, 1, 2, 3, 4].map((i) => { const at = startAt + windowMs * i / 4; return <text key={i} x={x(at)} y="286" textAnchor={i === 0 ? 'start' : i === 4 ? 'end' : 'middle'} fill="var(--text-dim)" fontSize="11">{timestamp(at)}</text>; })}
       {data.points.map((p) => <rect key={p.at} x={x(p.at)} y="18" width={Math.max(1, data.stepMs / windowMs * 868)} height="234" fill="transparent"><title>{timestamp(p.at, true)} · {format(p.value)} · {t('history.min')} {format(p.min)} · {t('history.max')} {format(p.max)}{p.gap ? ' · ' + t('monitor.gap') : ''}</title></rect>)}
+      {visibleEvents.map((event) => {
+        const alarm = ['rule-triggered', 'training-anomaly', 'schedule-error'].includes(event.type);
+        return <g key={event.id} className="history-marker">
+          <line x1={x(event.at)} y1="18" x2={x(event.at)} y2="252" stroke="var(--text-dim)" pointerEvents="none" opacity=".5" strokeDasharray="2 4" />
+          <circle cx={x(event.at)} cy="20" r={alarm ? 5 : 4} fill={alarm ? 'var(--warn)' : 'var(--text-dim)'}>
+            <title>{timestamp(event.at, true)} · {event.title} · {event.body}</title>
+          </circle>
+        </g>;
+      })}
     </svg>{!series.some((item) => item.data.points.some((point) => point.value != null)) && <div className="monitor-empty">{t(loading ? 'monitor.loading' : 'monitor.empty')}</div>}</div> : <div className="empty" role="status">{t(loading ? 'monitor.loading' : 'monitor.empty')}</div>}
     <div className="history-legend" aria-live="polite">{series.map((item, index) => { const nearest = hover == null ? null : item.data.points.reduce<HistoryResult['points'][number] | null>((best, point) => !best || Math.abs(point.at - hover) < Math.abs(best.at - hover) ? point : best, null); return <span key={item.id}><svg width="28" height="10" aria-hidden="true"><line x2="28" y1="5" y2="5" stroke={seriesColors[index]} strokeDasharray={seriesDashes[index].join(" ")} strokeWidth="2" /></svg>{devices.find((d) => d.id === item.id)?.label || item.label}{nearest && <> · {timestamp(nearest.at)} · <b>{format(nearest.value)}</b></>}</span>; })}</div>
     {data && <p className="monitor-window mono">{timestamp(startAt, true)} — {timestamp(endAt, true)}</p>}

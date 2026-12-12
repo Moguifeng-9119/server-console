@@ -5,7 +5,7 @@ export const alertTemperature = { min: 50, max: 110 };
 export const thresholdLimits = { min: 10, max: 100 };
 export const sidebarLimits = { min: 180, max: 480, initial: 224 };
 export const splitLimits = { min: 20, max: 80, initial: 50 };
-export const drawerWidths = { settings: 680, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800, source: 540, editor: 1040, slurm: 720, queue: 640 };
+export const drawerWidths = { settings: 680, workspace: 580, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800, source: 540, editor: 1040, slurm: 720, queue: 640 };
 export const drawerMin = (id: keyof typeof drawerWidths) => id === 'transfer' ? 520 : 380;
 export const drawerMax = 1800;
 export const inRange = (value: unknown, limits: { min: number; max: number }): value is number =>

@@ -3,7 +3,7 @@ import { FolderOpen, TriangleAlert, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api';
 
-type Warning = { file: string; locked: boolean; backup?: string };
+type Warning = { file: string; locked: boolean; backup?: string; keychainLocked?: boolean };
 
 export function StateWarnings() {
   const { t } = useTranslation();
@@ -30,7 +30,7 @@ export function StateWarnings() {
     <div>
       {warnings.map((warning) => <p key={warning.file}>
         <strong>{warning.file}</strong> · {warning.locked
-          ? t('cfgBanner.locked')
+          ? t(warning.keychainLocked ? 'cfgBanner.keychainLocked' : 'cfgBanner.locked')
           : t('cfgBanner.original', { backup: warning.backup })}
       </p>)}
       {error && <p>{error}</p>}

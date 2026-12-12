@@ -168,10 +168,32 @@ async function capture(browser, url) {
     await page.waitForSelector('.source-fields');
     await shoot(page, 'collector');
     await page.keyboard.press('Escape');
+    await page.locator('.workcenter-tabs').getByRole('button', { name: 'Experiment workspaces', exact: true }).click();
+    await openSheet(page, page.locator('.workspace-card').getByRole('button', { name: 'Edit', exact: true }), '.workspace-form');
+    await shoot(page, 'workspace', 1700);
+    await page.keyboard.press('Escape');
     await page.locator('.workcenter-tabs').getByRole('button', { name: 'Tasks', exact: true }).click();
     await openSheet(page, page.locator('.jobs .job-header button[aria-haspopup=dialog]').first(), '.job-order li');
     await shoot(page, 'queue', 1900);
     await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__fixture.callbacks.onSnapshot({ ...window.__productSamples[0], collectedAt: Date.now() }));
+    await page.locator('.workcenter-tabs').getByRole('button', { name: 'Reminders & rules', exact: true }).click();
+    await page.locator('.alert-rules .rule-entry').first().waitFor();
+    await page.setViewportSize({ width: viewport.width, height: 1100 });
+    assert(await page.locator('.rule-events').evaluate((node) => node.getBoundingClientRect().bottom <= innerHeight));
+    await shoot(page, 'reminders');
+    await page.locator('.workcenter-tabs').getByRole('button', { name: 'Diagnostics & backup', exact: true }).click();
+    await page.locator('.backup-picker input').setInputFiles({
+      name: 'server-console-backup.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ format: 'serverconsole-config', version: 1, state: {
+        rules: [{ id: 'capacity' }, { id: 'temperature' }], watches: [{ id: 'free-gpu' }], templates: [{ id: 'logs' }, { id: 'metrics' }],
+      }, presentation: { 'sc.lang': 'en', 'sc.density.user': 'default', 'sc.navHidden': '0', 'sc.refreshMs': '10000' } })),
+    });
+    await page.locator('.backup-panel').getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.locator('.backup-preview').waitFor();
+    await page.locator('.content').evaluate((node) => { node.scrollTop = 0; });
+    assert(await page.locator('.backup-panel').evaluate((node) => node.getBoundingClientRect().bottom <= innerHeight));
+    await shoot(page, 'backup');
     await page.evaluate(() => window.__fixture.callbacks.onSnapshot({ ...window.__productSamples[0], collectedAt: Date.now() }));
     await home();
     await page.setViewportSize({ width: 940, height: 890 });

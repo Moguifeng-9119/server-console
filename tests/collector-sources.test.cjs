@@ -50,6 +50,17 @@ async function serve(config, other = {}) {
 }
 
 describe('single active monitoring source', () => {
+  it('keeps the encrypted token across a key store outage and rejects a replacement until unlocked', async () => {
+    const settings = { ...credentials, beforeEncrypt: vi.fn(async () => {}) };
+    const { sources, directory } = adapter({ credentials: settings });
+    const file = path.join(directory, 'monitoring-sources.json');
+    await sources.save(input);
+    settings.encrypt = () => ''; settings.encryptionAvailable = () => false;
+    await sources.save({ ...input, token: '' });
+    await expect(sources.save({ ...input, token: 'new123'.repeat(8) })).rejects.toThrow(/Unlock/);
+    expect(settings.beforeEncrypt).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).sources[0].sealed).toBe('enc:stored');
+  });
   it('tunnels a real read-only API over ssh2, queries the selected time window, imports alerts once and restores direct SSH', async () => {
     const deliver = vi.fn(async () => ({ delivered: true }));
     const monitor = await serve({ rules: [{ id: 'hot', serverId: host.id, metric: 'temperature', threshold: 80, recovery: 70, durationSeconds: 0 }] },

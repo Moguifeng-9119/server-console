@@ -118,13 +118,15 @@ class MonitoringSources {
       if (!require('../generated/schema.js').collectorSchema.safeParse({ gatewayId, remoteId, port, token }).success) {
         throw new Error('A valid collector token is required');
       }
+      await this.credentials.beforeEncrypt?.();
       const source = { serverId, gatewayId, remoteId, port, target, gateway, token, sealed: '', due: 0 };
       const response = await this.fetch(source, '/api/v1/observation', {}, true);
       const observation = readObservation(response, source, this.now());
       if ([...this.sources.values()].some((item) => item.serverId !== serverId && item.gateway === gateway && item.remoteId === remoteId && item.port === port)) {
         throw new Error('This collector target already belongs to another server');
       }
-      source.sealed = this.credentials.encrypt(token);
+      source.sealed = same && previous.sealed && token === previous.token ? previous.sealed : this.credentials.encrypt(token);
+      if (!source.sealed && previous?.sealed) throw new Error('Unlock secure storage before replacing the collector token');
       const next = new Map(this.sources); next.set(serverId, source);
       this.write(next);
       this.onChange(serverId);

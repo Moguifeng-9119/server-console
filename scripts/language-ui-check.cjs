@@ -25,6 +25,9 @@ async function main() {
       { name: 'first start uses system language', browser: 'ja-JP', expected: 'ja' },
       { name: 'main persisted language restores without local preference', persisted: 'fr', expected: 'fr' },
       { name: 'invalid local preference does not erase valid main language', saved: 'invalid', persisted: 'de', expected: 'de' },
+      { name: 'committed import restores language, theme, sidebar and density on the first launch', saved: 'en', persisted: 'en', expected: 'fr', importStatus: 'committed' },
+      { name: 'failed import leaves all current preferences intact', saved: 'en', expected: 'en', importStatus: 'failed' },
+      { name: 'missing receipt keeps staged settings for retry and warns the user', saved: 'en', expected: 'en', importStatus: 'missing' },
       { name: 'failed language switch retains current preference and shows error', saved: 'en', expected: 'en', blocked: true, switchFailure: true },
       { name: 'startup locale failure keeps usable English and preserves saved preference', saved: 'de', expected: 'en', blocked: true, startupFailure: true },
       { name: 'delayed language request cannot override a later English selection', saved: 'en', expected: 'en', delayed: true },
@@ -35,19 +38,45 @@ async function main() {
       await page.addInitScript((scenario) => {
         localStorage.removeItem('sc.lang');
         if (scenario.saved) localStorage.setItem('sc.lang', scenario.saved);
+        if (scenario.importStatus) localStorage.setItem('sc.pendingImport.recover', JSON.stringify({
+          'sc.lang': 'fr', 'sc.theme.user': 'dark', 'sc.density.user': 'compact', 'sc.opaque': '1', 'sc.navHidden': '1',
+          'sc.thresholds': '{"warn":40,"high":80,"crit":100}', 'sc.tempAlert': '92',
+        }));
         Object.defineProperty(navigator, 'language', { configurable: true, get: () => scenario.browser || 'en-US' });
         const original = window.api; window.__languageCalls = [];
         window.api = new Proxy(original, { get(target, key) {
           if (key === 'getAppSettings') return async () => ({ closeAction: 'ask', language: scenario.persisted });
           if (key === 'setAppLanguage') return async (code) => { window.__languageCalls.push(code); return true; };
+          if (key === 'workbenchRequest') return (request) => request.operation === 'backupResults'
+            ? Promise.resolve({ ok: true, data: scenario.importStatus === 'missing' ? [] : [{ operationId: 'recover', status: scenario.importStatus }] })
+            : target[key](request);
           return Reflect.get(target, key);
         } });
       }, scenario);
       if (scenario.blocked || scenario.delayed) await page.route('**/assets/de-*.js', async (route) => {
         if (scenario.blocked) await route.abort(); else { await sleep(1400); await route.continue(); }
       });
-      await page.goto('http://127.0.0.1:' + server.address().port); await page.waitForSelector('.nav');
+      await page.goto('http://127.0.0.1:' + server.address().port); await page.waitForSelector('.nav-toggle');
       assert.equal(await page.evaluate(() => document.documentElement.lang), scenario.expected);
+      if (scenario.importStatus) {
+        const committed = scenario.importStatus === 'committed';
+        assert.deepEqual(await page.evaluate(() => {
+          const root = document.documentElement;
+          return [root.dataset.theme, root.dataset.density, root.dataset.opaque, document.querySelector('.sidebar').hidden];
+        }), committed ? ['dark', 'compact', 'true', true] : ['light', 'default', 'false', false]);
+        assert.equal(await page.evaluate(() => !!localStorage.getItem('sc.pendingImport.recover')), scenario.importStatus === 'missing');
+        if (committed) {
+          assert.deepEqual(await page.evaluate(() => window.__languageCalls), ['fr']);
+          await page.locator('.nav-toggle').click();
+          await page.locator('.sidebar-foot button').last().click();
+          await page.locator('#settings-tab-monitoring').click();
+          assert.deepEqual(await page.locator('.threshold-row output').allTextContents(), ['40%', '80%', '100%']);
+          assert.equal(await page.locator('.settings-pane input[type=range]').last().inputValue(), '92');
+        }
+        if (scenario.importStatus === 'missing') await page.locator('.toast.warn').filter({
+          hasText: require('../src/i18n/locales/en.json').features.backupRestoreFailed,
+        }).waitFor();
+      }
       if (scenario.switchFailure || scenario.delayed) {
         await page.locator('.sidebar-foot .btn').last().click();
         const selector = page.locator('.settings-pane select').first();

@@ -4,10 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[下载](https://github.com/Moguifeng-9119/server-console/releases/latest) · [反馈问题](https://github.com/Moguifeng-9119/server-console/issues) · [更新日志](CHANGELOG.md)
-
-![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-252525)
+[下载](https://github.com/Moguifeng-9119/server-console/releases/latest) · [反馈问题](https://github.com/Moguifeng-9119/server-console/issues) · [更新日志](CHANGELOG.md) · [CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml)
 
 ![多服务器 GPU 资源总览](assets/screenshots/overview.png)
 
@@ -96,6 +93,6 @@ npm run test:previews
 
 应用和 README 均提供十种语言，机器辅助翻译仍需母语审校。远程命令保留原文。截图和动图均使用浅色主题与模拟数据。
 
-[实验看板](assets/screenshots/experiments.png) · [历史监控](assets/screenshots/history-zh.png) · [设置](assets/screenshots/settings.png) · [全部截图](assets/screenshots/)
+[实验看板](assets/screenshots/experiments.png) · [实验工作区](assets/screenshots/workspace.png) · [备份与迁移](assets/screenshots/backup.png) · [历史监控](assets/screenshots/history-zh.png) · [设置](assets/screenshots/settings.png) · [全部截图](assets/screenshots/)
 
 [语言支持](docs/LOCALIZATION.md) · [参与贡献](CONTRIBUTING.md) · [MIT](LICENSE)

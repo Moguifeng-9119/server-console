@@ -528,7 +528,9 @@
     "removedTip": "Server in der App werden nie autodeletiert",
     "locked": "Datei nicht verfügbar. Schreiben pausiert. Datei prüfen und App neu starten.",
     "original": "Beschädigte Daten übersprungen. Original als {{backup}} gesichert.",
-    "open": "Datenordner öffnen"
+    "open": "Datenordner öffnen",
+    "keychainLocked": "Gespeicherte Anmeldedaten sind nicht verfügbar. Die Servereinstellungen sind schreibgeschützt. Entsperre den Systemschlüsselbund und starte die App neu.",
+    "startupFailed": "Lokale Daten konnten nicht geladen werden. Prüfen Sie die Dateien und Zugriffsrechte im Datenordner und starten Sie die App erneut."
   },
   "relay": {
     "title": "Serverrelais (Pick Quellinhalt auf der linken Seite, Zielverzeichnis auf der rechten Seite)",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "Einige Überwachungsdaten sind nicht verfügbar",
     "gpuProcessesUnavailable": "GPU-Prozessdaten nicht verfügbar",
     "logPendingPreview": "Vorschau unbearbeiteter Protokolle",
-    "editLog": "Überwachung bearbeiten"
+    "editLog": "Überwachung bearbeiten",
+    "backupRestoreFailed": "Importierte Einstellungen konnten nicht wiederhergestellt werden. Speicherplatz prüfen und neu starten. Die Daten bleiben erhalten.",
+    "workspaceHomeMissing": "Das Remote-Home-Verzeichnis ist nicht verfügbar. Absoluten Pfad eingeben.",
+    "workspacePathInvalid": "Absoluten Pfad mit / am Anfang eingeben, maximal 4096 Zeichen.",
+    "workspaceOptional": "Aufgabe und Dienste (optional)",
+    "workspaceDiscard": "Ungespeicherte Arbeitsbereichseinstellungen verwerfen?",
+    "workspaceEdit": "Arbeitsbereich bearbeiten",
+    "workspaceRemove": "„{{name}}“ entfernen? Dateien und Aufgaben auf dem Server bleiben erhalten.",
+    "workspaceNameHint": "Namen mit 1–120 Zeichen eingeben.",
+    "backupPreferences": "Anzeigeeinstellungen",
+    "backupInvalid": "Sicherung nicht lesbar. Wähle eine gültige ServerConsole-Sicherung.",
+    "backupUnconfirmed": "Import nicht bestätigt. Die Einstellungen bleiben gespeichert. Bei einem neuen Versuch wird das Importprotokoll geprüft.",
+    "backupReview": "Einträge mit gleicher ID werden aktualisiert. Andere bleiben erhalten. Importierte Erinnerungen und Regeln sind deaktiviert. Befehle starten nicht automatisch.",
+    "condition": "Auslösebedingung",
+    "ruleRecoveryHint": "Der Rücksetzwert darf die Obergrenze nicht über- und die Untergrenze nicht unterschreiten.",
+    "quietPair": "Beginn und Ende der Ruhezeit eingeben.",
+    "offlineRuleHint": "Bei einer SSH-Unterbrechung der angegebenen Dauer warnen. Nach dem erneuten Verbinden wird die Warnung aufgehoben.",
+    "backupSkipped": "Sicherung erstellt. {{n}} Einträge für entfernte Server bleiben nur lokal gespeichert.",
+    "backupExported": "Sicherung erstellt.",
+    "syncTab": "Auto-Upload"
   },
   "filePreview": {
     "imageTitle": "Bildvorschau",

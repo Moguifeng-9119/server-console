@@ -528,7 +528,9 @@
     "removedTip": "앱의 서버는 자동 삭제되지 않습니다",
     "locked": "파일을 읽을 수 없어 쓰기를 중단했습니다. 파일을 확인하고 앱을 다시 시작하세요.",
     "original": "손상된 기록을 건너뛰었습니다. 원본을 {{backup}}에 저장했습니다.",
-    "open": "데이터 폴더 열기"
+    "open": "데이터 폴더 열기",
+    "keychainLocked": "저장된 인증 정보를 읽을 수 없어 서버 설정은 읽기 전용입니다. 시스템 키 저장소의 잠금을 해제하고 앱을 다시 시작하세요.",
+    "startupFailed": "로컬 데이터를 불러올 수 없습니다. 데이터 폴더의 파일과 접근 권한을 확인한 후 다시 시작하세요."
   },
   "relay": {
     "title": "서버 간 전송 (왼쪽에서 원본 선택, 오른쪽에서 대상 디렉터리 선택)",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "일부 모니터링 데이터를 사용할 수 없습니다",
     "gpuProcessesUnavailable": "GPU 프로세스 정보를 사용할 수 없습니다",
     "logPendingPreview": "처리되지 않은 로그 미리보기",
-    "editLog": "감시 설정 편집"
+    "editLog": "감시 설정 편집",
+    "backupRestoreFailed": "가져온 설정을 복원할 수 없습니다. 여유 공간을 확인한 후 다시 시작하세요. 대기 중인 설정은 유지됩니다.",
+    "workspaceHomeMissing": "원격 홈 디렉터리를 읽을 수 없습니다. 절대 경로를 입력하세요.",
+    "workspacePathInvalid": "/로 시작하는 4096자 이내의 절대 경로를 입력하세요.",
+    "workspaceOptional": "작업 및 서비스(선택 사항)",
+    "workspaceDiscard": "저장하지 않은 작업 공간 설정을 삭제할까요?",
+    "workspaceEdit": "작업 공간 편집",
+    "workspaceRemove": "‘{{name}}’을 제거할까요? 원격 파일과 작업은 유지됩니다.",
+    "workspaceNameHint": "1~120자의 이름을 입력하세요.",
+    "backupPreferences": "화면 설정",
+    "backupInvalid": "백업을 읽을 수 없습니다. 올바른 ServerConsole 백업을 선택하세요.",
+    "backupUnconfirmed": "가져오기가 확인되지 않았습니다. 설정은 보관되며 재시도 시 기록을 확인합니다.",
+    "backupReview": "ID가 같은 항목은 업데이트되고 나머지는 유지됩니다. 가져온 알림과 규칙은 비활성화되며 명령은 자동 실행되지 않습니다.",
+    "condition": "트리거 조건",
+    "ruleRecoveryHint": "복구 값은 상한 이하거나 하한 이상이어야 합니다.",
+    "quietPair": "무음 시간의 시작과 종료를 모두 입력하세요.",
+    "offlineRuleHint": "설정한 시간 동안 SSH 연결이 끊기면 알림을 보내고 다시 연결되면 해제합니다.",
+    "backupSkipped": "백업을 만들었습니다. 삭제한 서버의 기록 {{n}}개는 이 기기에만 보관됩니다.",
+    "backupExported": "백업을 만들었습니다.",
+    "syncTab": "자동 업로드"
   },
   "filePreview": {
     "imageTitle": "이미지 미리보기",

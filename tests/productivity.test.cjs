@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ProductivityManager, redact } from '../electron/productivity.cjs';
+import { createRequire } from 'node:module';
 
 const directories = [];
 function manager(options = {}) {
@@ -31,6 +32,37 @@ describe('persisted experiment workspaces', () => {
     expect(() => instance.workspaceSave({ serverId: 's2', name: 'x', cwd: '/x' })).toThrow(/server/);
     expect(() => instance.workspaceSave({ serverId: 's1', name: 'x', cwd: '../x' })).toThrow(/absolute/);
     expect(() => instance.workspaceSave({ serverId: 's1', name: 'x', cwd: '/x', localPort: 99999 })).toThrow(/port/);
+  });
+  it('does not save or delete a workspace through the wrong host context', async () => {
+    const { instance, servers } = manager();
+    servers.push({ ...servers[0], id: 's2' });
+    const workspace = instance.workspaceSave({ serverId: 's1', name: 'Run', cwd: '/run' });
+    await expect(instance.request({ operation: 'workspaceSave', serverId: 's2', workspace: { ...workspace, name: 'Incorrect' } })).rejects.toThrow(/different server/);
+    await expect(instance.request({ operation: 'workspaceDelete', serverId: 's2', id: workspace.id })).rejects.toThrow(/different server/);
+    expect(await instance.request({ operation: 'workspaceList' })).toEqual([workspace]);
+  });
+  it('checks the same unmodified paths and ports before saving or importing a workspace', async () => {
+    const { instance } = manager();
+    const config = { id: 'one', serverId: 's1', name: 'Project', cwd: '/home/test' };
+    for (const invalid of [{ cwd: '' }, { cwd: '/home/a\0b' }, { cwd: '/' + 'x'.repeat(4096) }, { cwd: ['/'] },
+      { logPath: '/bad\0path' }, { remotePort: '0' }, { localPort: 'not-a-number' }, { remotePort: '1e3' }, { remotePort: true }]) {
+      const item = { ...config, ...invalid };
+      expect(() => instance.workspaceSave(item)).toThrow();
+      await expect(instance.backupImport({ ...instance.backupExport(), workspaces: [item] })).rejects.toThrow();
+    }
+    expect(instance.data.workspaces).toEqual([]);
+    expect(instance.workspaceSave({ ...config, localPort: '65535', remotePort: 1 })).toMatchObject({ localPort: 65535, remotePort: 1 });
+  });
+  it('rejects oversized or duplicated backup sections before any application instead of truncating them', async () => {
+    const importState = vi.fn(), { instance } = manager({ importState });
+    const backup = instance.backupExport();
+    const large = Array.from({ length: 1001 }, (_, i) => ({ id: 's' + i, name: 'Item', host: 'host', serverId: 's1', cwd: '/a' }));
+    for (const invalid of [{ workspaces: large }, { servers: large }, { servers: {} }, { state: [] },
+      { servers: [...backup.servers, ...backup.servers] }, { state: { templates: [{ id: 'one' }, { id: 'one' }] } }]) {
+      await expect(instance.backupImport({ ...backup, ...invalid }, true)).rejects.toThrow();
+    }
+    expect(importState).not.toHaveBeenCalled();
+    expect(instance.data.workspaces).toEqual([]);
   });
 });
 
@@ -62,6 +94,33 @@ describe('read-only remote tools', () => {
 });
 
 describe('credential-free configuration migration', () => {
+  it('excludes orphan records from a portable backup without deleting them locally', async () => {
+    const rules = [{ id: 'global', metric: 'offline' }, { id: 'local', serverId: 's1', metric: 'offline' }];
+    const { instance, servers } = manager({ exportState: () => ({ rules }) });
+    instance.workspaceSave({ serverId: 's1', name: 'Run A', cwd: '/work' });
+    servers.length = 0;
+    const backup = instance.backupExport();
+    expect(backup).toMatchObject({ omittedUnlinked: 2, workspaces: [], state: { rules: [rules[0]] } });
+    await expect(instance.backupImport(backup)).resolves.toMatchObject({ applied: false });
+    expect(instance.data.workspaces).toHaveLength(1); expect(rules).toHaveLength(2);
+  });
+  it('never recovers an unrelated pending import when a second import is requested', async () => {
+    const { instance } = manager();
+    instance.importTransaction.begin('earlier');
+    const journal = fs.readFileSync(instance.importTransaction.file);
+    await expect(instance.request({ operation: 'backupImport', apply: true, backup: instance.backupExport() })).rejects.toThrow(/recovery/);
+    expect(fs.readFileSync(instance.importTransaction.file)).toEqual(journal);
+    expect(fs.existsSync(instance.file)).toBe(false);
+  });
+  it('protects a corrupt original outside the recovery journal before applying a repair', async () => {
+    const { directory, instance } = manager();
+    fs.writeFileSync(instance.file, '{invalid');
+    const retry = new ProductivityManager({ directory, importState: async () => { throw new Error('interrupted'); } }).init();
+    await expect(retry.backupImport(retry.backupExport(), true)).rejects.toThrow('interrupted');
+    expect(fs.existsSync(retry.importTransaction.file)).toBe(false);
+    expect(fs.readFileSync(path.join(directory, retry.stateFile.warning.backup), 'utf8')).toBe('{invalid');
+    expect(JSON.parse(fs.readFileSync(instance.file, 'utf8')).importResults[0].status).toBe('failed');
+  });
   it('persists successful import receipts and makes an operation ID idempotent', async () => {
     const onImport = vi.fn(), importState = vi.fn(async () => {}), { instance, directory } = manager({ onImport, importState });
     const request = { operation: 'backupImport', apply: true, backup: instance.backupExport(), operationId: 'import-one' };
@@ -76,6 +135,17 @@ describe('credential-free configuration migration', () => {
     expect(onImport).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
     expect(await instance.request({ operation: 'backupResults' })).toEqual([expect.objectContaining({ status: 'failed', error: 'test failure' })]);
   });
+  it('retries a failed operation with a single final result and never replays an acknowledged commit', async () => {
+    const importState = vi.fn().mockRejectedValueOnce(new Error('retry')).mockResolvedValue(undefined);
+    const { instance } = manager({ importState });
+    const payload = { operation: 'backupImport', operationId: 'retry', apply: true, backup: instance.backupExport() };
+    await expect(instance.request(payload)).rejects.toThrow('retry');
+    const result = await instance.request(payload);
+    expect(result.status).toBe('committed');
+    expect(await instance.request({ ...payload, backup: null })).toEqual(result);
+    expect(importState).toHaveBeenCalledTimes(2);
+    expect(await instance.request({ operation: 'backupResults' })).toEqual([result]);
+  });
   it('omits credentials and redacts command assignments', () => {
     const { instance } = manager({ exportState: () => ({ templates: [{ id: 't1', command: 'TOKEN=abc python run.py', apiKey: 'abcd' }], password: 'secret', preferences: { layout: 'columns' } }) });
     const backup = instance.backupExport(), serialized = JSON.stringify(backup);
@@ -85,7 +155,7 @@ describe('credential-free configuration migration', () => {
   });
   it('previews imports and disables imported schedules/rules before explicit apply', async () => {
     const importState = vi.fn(async () => {}), { instance, directory } = manager({ importState });
-    const backup = instance.backupExport(); backup.state = { rules: [{ id: 'r1', enabled: true, schedule: { enabled: true } }] };
+    const backup = instance.backupExport(); backup.state = { rules: [{ id: 'r1', metric: 'temperature', threshold: 85, recovery: 80, enabled: true, schedule: { enabled: true } }] };
     expect(await instance.backupImport(backup)).toMatchObject({ applied: false, servers: 1 });
     expect(importState).not.toHaveBeenCalled();
     expect(await instance.backupImport(backup, true)).toMatchObject({ applied: true, recoveryAvailable: true });
@@ -97,6 +167,24 @@ describe('credential-free configuration migration', () => {
     const importState = vi.fn(), { instance } = manager({ importState }), backup = instance.backupExport();
     backup.servers[0].host = '-o ProxyCommand=evil';
     await expect(instance.backupImport(backup, true)).rejects.toThrow(/host/);
+    expect(importState).not.toHaveBeenCalled();
+  });
+  it('rejects conflicting server metadata, malformed reminders and invalid rules already in preview', async () => {
+    const importState = vi.fn(), { instance, servers } = manager({ importState });
+    servers[0].proxyJump = 'lab-gateway';
+    servers[0].compress = true;
+    const backup = instance.backupExport();
+    expect(backup.servers[0]).toMatchObject({ proxyJump: 'lab-gateway', compress: true });
+    const altered = (change) => ({ servers: [{ ...backup.servers[0], ...change }] });
+    for (const invalid of [altered({ group: {} }), altered({ host: 'elsewhere' }), altered({ proxyJump: 'elsewhere' }),
+      { state: { watches: [{ id: 'w', minFreeGiB: 40, durationSeconds: 2 }] } },
+      { state: { rules: [{ id: 'r', metric: 'gpuUtil', name: {}, threshold: 30, recovery: 20 }] } },
+      { state: { rules: [{ id: 'r', metric: 'gpuUtil', threshold: 30, recovery: 40 }] } },
+      { state: { templates: [{ id: 't', command: 'x'.repeat(65537) }] } },
+      { state: { templates: [{ id: 't', name: {}, command: 'echo hello' }] } }]) {
+      await expect(instance.backupImport({ ...backup, ...invalid })).rejects.toThrow();
+      await expect(instance.backupImport({ ...backup, ...invalid }, true)).rejects.toThrow();
+    }
     expect(importState).not.toHaveBeenCalled();
   });
   it('retains independently named workspaces on merge', async () => {
@@ -111,6 +199,41 @@ describe('credential-free configuration migration', () => {
 });
 
 describe('explicit optional webhook notifications', () => {
+  it('keeps the previous encrypted hook when secure storage locks during an unrelated edit', () => {
+    const { instance, directory, servers } = manager();
+    const credentials = createRequire(path.resolve('electron/productivity.cjs'))('./store.cjs');
+    const safeStorage = {
+      isEncryptionAvailable: () => true, encryptString: () => Buffer.from('opaque'),
+      decryptString: () => 'https://notify.example/private',
+    };
+    credentials.init({ dataDir: directory, safeStorage });
+    try {
+      instance.notificationSave({ url: 'https://notify.example/private', enabled: true });
+      const loaded = new ProductivityManager({ directory, getServers: () => servers }).init();
+      expect(loaded.notificationGet()).toMatchObject({ enabled: true, sessionOnly: false });
+      safeStorage.isEncryptionAvailable = () => false;
+      loaded.workspaceSave({ serverId: 's1', cwd: '/data', name: 'Run' });
+      expect(() => loaded.notificationSave({ url: 'https://new.example/private' })).toThrow(/Unlock/);
+      expect(JSON.parse(fs.readFileSync(loaded.file, 'utf8')).notification.url).toBe('enc:' + Buffer.from('opaque').toString('base64'));
+      safeStorage.decryptString = () => 'malformed secret';
+      const locked = new ProductivityManager({ directory }).init();
+      expect(locked.notificationGet()).toMatchObject({ enabled: false, locked: true, endpoint: '' });
+      locked.notificationSave({ clear: true });
+      expect(JSON.parse(fs.readFileSync(locked.file, 'utf8')).notification.url).toBe('');
+    } finally { credentials.init({ dataDir: directory }); }
+  });
+  it('disables invalid legacy destinations and survives an unwritable migration', () => {
+    const { directory, instance } = manager();
+    fs.writeFileSync(instance.file, JSON.stringify({ notification: { enabled: true, url: 'invalid endpoint' } }));
+    const invalid = new ProductivityManager({ directory }).init();
+    expect(invalid.notificationGet()).toMatchObject({ enabled: false, endpoint: '' });
+    expect(fs.readFileSync(instance.file, 'utf8')).not.toContain('invalid endpoint');
+    fs.writeFileSync(instance.file, JSON.stringify({ notification: { enabled: true, url: 'https://notify.example/private' } }));
+    fs.mkdirSync(instance.file + '.tmp');
+    const readonly = new ProductivityManager({ directory }).init();
+    expect(readonly.stateFile.warning).toMatchObject({ locked: true });
+    expect(() => readonly.notificationSave({ clear: true })).toThrow(/read-only/);
+  });
   it('makes no requests until enabled, bounds rate, and hides the secret URL', async () => {
     let now = 100000; const deliver = vi.fn(async () => ({ delivered: true }));
     const { instance } = manager({ deliver, now: () => now });

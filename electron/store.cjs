@@ -8,30 +8,70 @@ let dataDir = '';
 let enc = null; // electron safeStorage 适配器
 let sessionSecrets = new Map();
 let migrationError = '';
+let keychainLocked = false;
+let protectedRecords = false;
+let profile;
+
+function readRecords() {
+  const target = storeFile();
+  let entries;
+  try {
+    if (!fs.lstatSync(target).isFile()) throw new Error();
+    const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(target)));
+    if (raw?.version != null && raw.version !== 1) throw new Error();
+    entries = raw?.servers;
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    // Parser diagnostics and OS exceptions can contain parts of the input.
+    throw new Error('Invalid or unavailable server store');
+  }
+  if (!Array.isArray(entries)) throw new Error('Invalid server store format');
+  const seen = new Set();
+  for (const server of entries) {
+    if (!server || typeof server !== 'object' || typeof server.id !== 'string' || !server.id || seen.has(server.id) ||
+        ['password', 'passphrase', 'name', 'host', 'username', 'group', 'keyPath', 'agentPath', 'proxyJump'].some(
+          (key) => server[key] != null && typeof server[key] !== 'string')) {
+      throw new Error('Invalid server credential record');
+    }
+    seen.add(server.id);
+  }
+  return entries;
+}
+
+function lockCredentials() {
+  keychainLocked = true;
+  migrationError = 'Stored credentials unavailable. Unlock the system key store and restart ServerConsole.';
+}
+
+function readSecret(text) {
+  if (!text) return '';
+  const secret = decrypt(text);
+  if (!secret && text.startsWith('enc:')) lockCredentials();
+  else if (!secret && text !== 'plain:') migrationError = 'Credential migration failed: Invalid server credential record';
+  return secret;
+}
 
 function init(opts = {}) {
   dataDir = opts.dataDir || '';
   enc = opts.safeStorage || null;
+  profile = opts.profile;
   file = null;
   sessionSecrets = new Map();
   migrationError = '';
+  keychainLocked = false;
+  protectedRecords = false;
   // Upgrade old base64/basic_text records before exposing the server list.
-  const target = storeFile();
-  if (fs.existsSync(target)) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(target, 'utf8'));
-      if (!Array.isArray(raw?.servers)) throw new Error('Invalid server store format');
-      for (const server of raw.servers) {
-        if (!server || typeof server !== 'object' || typeof server.id !== 'string' ||
-            ['password', 'passphrase'].some((key) => server[key] != null && typeof server[key] !== 'string')) {
-          throw new Error('Invalid server credential record');
-        }
-      }
-      const weak = (value) => typeof value === 'string' && !!value && (!value.startsWith('enc:') || info().backend === 'basic_text');
-      if (raw.servers.some((server) => weak(server.password) || weak(server.passphrase))) {
-        save(raw.servers.map((server) => ({ ...server, password: decrypt(server.password || ''), passphrase: decrypt(server.passphrase || '') })));
-      }
-    } catch (error) { migrationError = 'Credential migration failed: ' + error.message; }
+  let servers;
+  try { servers = readRecords(); }
+  catch (error) { migrationError = 'Credential migration failed: ' + error.message; return; }
+  const { backend } = info();
+  const weak = (value) => !!value && (!value.startsWith('enc:') || backend === 'basic_text');
+  protectedRecords = backend !== 'basic_text' && servers.some((s) => s.password?.startsWith('enc:') || s.passphrase?.startsWith('enc:'));
+  if (servers.some((s) => weak(s.password) || weak(s.passphrase))) {
+    const next = servers.map((s) => ({ ...s, password: readSecret(s.password), passphrase: readSecret(s.passphrase) }));
+    if (migrationError) return;
+    try { save(next); }
+    catch { if (!keychainLocked) migrationError = 'Credential migration failed. Check local storage and restart ServerConsole.'; }
   }
 }
 
@@ -40,8 +80,8 @@ function info() {
   try {
     backend = enc?.getSelectedStorageBackend ? enc.getSelectedStorageBackend() : 'os';
     const encryptionAvailable = !!(enc && enc.isEncryptionAvailable() && backend !== 'basic_text');
-    return { encryptionAvailable, backend, mode: encryptionAvailable ? 'encrypted' : 'session', migrationError };
-  } catch { return { encryptionAvailable: false, backend, mode: 'session', migrationError }; }
+    return { encryptionAvailable, backend, mode: encryptionAvailable ? 'encrypted' : 'session', migrationError, keychainLocked };
+  } catch { return { encryptionAvailable: false, backend, mode: 'session', migrationError, keychainLocked }; }
 }
 
 function storeFile() {
@@ -52,44 +92,54 @@ function storeFile() {
 function encrypt(v) {
   if (!v) return '';
   if (info().encryptionAvailable) {
+    if (profile && !profile.ready()) throw new Error('The system encryption key has not been saved. Check storage and retry.');
     return `enc:${enc.encryptString(v).toString('base64')}`;
   }
   return '';
 }
 
 function decrypt(v) {
-  if (!v) return '';
-  if (v.startsWith('enc:')) {
-    try {
-      return enc ? enc.decryptString(Buffer.from(v.slice(4), 'base64')) : '';
-    } catch {
-      return '';
-    }
-  }
-  if (v.startsWith('plain:')) return Buffer.from(v.slice(6), 'base64').toString('utf8');
-  return v;
+  if (!v || typeof v !== 'string') return '';
+  if (!v.startsWith('enc:') && !v.startsWith('plain:')) return v;
+  try {
+    const encrypted = v.startsWith('enc:');
+    const raw = v.slice(encrypted ? 4 : 6);
+    const bytes = Buffer.from(raw, 'base64');
+    if (bytes.toString('base64') !== raw) return '';
+    if (encrypted) return enc?.decryptString(bytes) || '';
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch { return ''; }
 }
 
 function load() {
   try {
-    const raw = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
-    return (raw.servers || []).map((s) => ({
+    const servers = readRecords();
+    if (protectedRecords && !info().encryptionAvailable) lockCredentials();
+    return servers.map((s) => ({
       ...s,
-      password: sessionSecrets.get(s.id)?.password ?? decrypt(s.password || ''),
-      passphrase: sessionSecrets.get(s.id)?.passphrase ?? decrypt(s.passphrase || ''),
+      password: sessionSecrets.get(s.id)?.password ?? readSecret(s.password),
+      passphrase: sessionSecrets.get(s.id)?.passphrase ?? readSecret(s.passphrase),
     }));
-  } catch {
+  } catch (error) {
+    migrationError = 'Credential migration failed: ' + error.message;
     return [];
   }
 }
 
 function save(servers) {
+  const available = info().encryptionAvailable;
+  if (protectedRecords && !available) lockCredentials();
+  if (keychainLocked) throw new Error(migrationError);
   if (migrationError) throw new Error(migrationError + '; repair or restore servers.json before saving');
   const nextSecrets = new Map();
   const payload = {
     servers: servers.map(({ password, passphrase, ...rest }) => {
       nextSecrets.set(rest.id, { password: password || '', passphrase: passphrase || '' });
-      return { ...rest, password: encrypt(password), passphrase: encrypt(passphrase) };
+      const record = { ...rest, password: encrypt(password), passphrase: encrypt(passphrase) };
+      if (available && ((password && !record.password) || (passphrase && !record.passphrase))) {
+        lockCredentials(); throw new Error(migrationError);
+      }
+      return record;
     }),
   };
   fs.mkdirSync(path.dirname(storeFile()), { recursive: true });
@@ -97,6 +147,7 @@ function save(servers) {
   fs.writeFileSync(temp, JSON.stringify(payload, null, 2), { mode: 0o600 });
   fs.renameSync(temp, storeFile());
   sessionSecrets = nextSecrets;
+  protectedRecords = payload.servers.some((s) => s.password || s.passphrase);
 }
 
 // 给渲染进程的列表不含密钥
@@ -111,6 +162,7 @@ module.exports = {
   save,
   publicView,
   encrypt,
+  beforeEncrypt: async () => { if (profile && info().encryptionAvailable) await profile.wait(); },
   decrypt,
   encryptionAvailable: () => info().encryptionAvailable,
   info,

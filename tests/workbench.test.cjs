@@ -12,6 +12,44 @@ function fixture(exec = async () => ({ code: 0, stdout: '' })) {
 }
 const snap = (at, memUsed, extra = {}) => ({ id: 'a', status: 'online', collectedAt: at, lastLane: 'gpu', gpus: [{ index: 0, uuid: 'gpu-a', name: 'Test', memTotal: 81920, memUsed, util: 50, temp: 50, ...extra }] });
 describe('workbench tasks and resource reminders', () => {
+  it('uses connection state for offline rules and upgrades the old temperature defaults', async () => {
+    const { manager, directory } = fixture();
+    const rule = await manager.request({ operation: 'ruleSave', serverId: 'a', metric: 'offline', durationSeconds: 1,
+      threshold: 85, recovery: 80, cooldownSeconds: 0 });
+    expect(rule).toMatchObject({ threshold: 1, recovery: 0 });
+    Object.assign(manager.data.rules[0], { threshold: 85, recovery: 80 }); manager.persist();
+    const events = [];
+    const reloaded = new WorkbenchManager({ directory, getServers: () => [{ id: 'a' }], onEvent: (e) => events.push(e) }).init();
+    const sample = (collectedAt, status) => reloaded.consumeSnapshot({ ...snap(collectedAt, 10), status, lastLane: 'ssh' });
+    sample(10000, 'connecting'); sample(11000, 'connecting'); sample(12000, 'online');
+    sample(13000, 'offline'); expect(events).toHaveLength(0);
+    sample(14000, 'timeout'); sample(15000, 'auth'); sample(16000, 'online');
+    expect(events.map((event) => event.type)).toEqual(['rule-triggered', 'rule-recovered']);
+  });
+  it('does not repeatedly trigger and recover at an equal boundary', async () => {
+    const { manager, events } = fixture();
+    await manager.request({ operation: 'ruleSave', serverId: 'a', metric: 'temperature', threshold: 85, recovery: 85, durationSeconds: 0, cooldownSeconds: 0 });
+    for (const time of [1, 2, 3]) manager.consumeSnapshot(snap(time * 1000, 10, { temp: 85 }));
+    expect(events.map((e) => e.type)).toEqual(['rule-triggered']);
+    manager.consumeSnapshot(snap(4000, 10, { temp: 84 }));
+    expect(events.map((e) => e.type)).toEqual(['rule-triggered', 'rule-recovered']);
+  });
+  it('allows explicit rearming and rejects changes or removal scoped to the wrong host', async () => {
+    const { manager, events } = fixture();
+    const watch = await manager.request({ operation: 'watchSave', serverId: 'a', enabled: false, minFreeGiB: 2, durationSeconds: 0 });
+    const rule = await manager.request({ operation: 'ruleSave', serverId: 'a', enabled: false, metric: 'gpuUtil', threshold: 30, recovery: 10, durationSeconds: 0 });
+    manager.consumeSnapshot(snap(10000, 10)); expect(events).toHaveLength(0);
+    for (const [kind, { id }] of [['watch', watch], ['rule', rule]]) {
+      for (const verb of ['Enabled', 'Delete']) await expect(manager.request({ operation: kind + verb, id, enabled: true, serverId: 'b' })).rejects.toThrow('another server');
+      await manager.request({ operation: kind + 'Enabled', id, serverId: 'a', enabled: true });
+    }
+    manager.consumeSnapshot(snap(20000, 10));
+    expect(events.map((e) => e.type)).toEqual(['gpu-available', 'rule-triggered']);
+    expect(manager.data.watches[0].firedAt).toBe(20000);
+    await manager.request({ operation: 'watchEnabled', id: watch.id, serverId: 'a', enabled: true });
+    expect(manager.data.watches[0].firedAt).toBeUndefined();
+    manager.consumeSnapshot(snap(21000, 10)); expect(events.filter((e) => e.type === 'gpu-available')).toHaveLength(2);
+  });
   it('persists cards without starting a remote command', async () => {
     let calls = 0; const { manager, directory } = fixture(async () => { calls++; return { code: 0, stdout: '' }; });
     const task = await manager.request({ operation: 'taskSave', serverId: 'a', name: 'Test', cwd: '/work', command: 'exec python train.py' });

@@ -7,6 +7,22 @@ import { ConfigurationTransaction } from '../electron/configuration-transaction.
 const directories = [];
 afterEach(() => { for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true }); });
 describe('configuration import crash recovery', () => {
+  it.each(['missing', 'damaged', 'truncated'])('does not touch a single file when a journal record is %s', (kind) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-import-malformed-')); directories.push(directory);
+    const file = path.join(directory, 'servers.json');
+    fs.writeFileSync(file, '{"servers":[]}');
+    const transaction = new ConfigurationTransaction(directory);
+    transaction.begin('test');
+    const journal = JSON.parse(fs.readFileSync(transaction.file, 'utf8'));
+    if (kind === 'missing') { delete journal.checksum; delete journal.files['workbench.json']; }
+    if (kind === 'damaged') journal.files['productivity.json'] = Buffer.from('{}').toString('base64');
+    if (kind === 'truncated') { delete journal.checksum; journal.files['productivity.json'] = Buffer.from('{').toString('base64'); }
+    fs.writeFileSync(transaction.file, JSON.stringify(journal));
+    fs.writeFileSync(file, '{"sentinel":true}');
+    expect(() => transaction.recover()).toThrow();
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"sentinel":true}');
+    expect(fs.existsSync(transaction.file)).toBe(true);
+  });
   it.each([1, 2, 3])('recovers all configuration files after process exit at write boundary %s', (boundary) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-import-crash-')); directories.push(directory);
     const names = ['servers.json', 'workbench.json', 'productivity.json'];

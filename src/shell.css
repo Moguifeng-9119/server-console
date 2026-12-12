@@ -453,7 +453,7 @@ body { -webkit-font-smoothing: antialiased; }
 .source-form p, .source-fields span { margin: 0; font-size: 13px; line-height: 1.55; }
 .source-fields { display: grid; padding: 18px; gap: 14px; background: var(--bg-elev); border-radius: 16px; border: 1px solid var(--edge); }
 .source-fields label { color: var(--text-dim); font-size: 12px; display: grid; gap: 7px; min-width: 0; }
-.source-fields :is(input, select) { width: 100%; min-width: 0; max-width: 100%; min-height: 36px; }
+.source-fields :is(input, select) { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; min-height: 36px; padding: 7px 10px; font-size: 13px; }
 .source-fields small { color: var(--crit); font-size: 12px; }
 .source-actions { justify-content: flex-end; margin-bottom: 12px; }
 .source-actions .btn { white-space: normal; min-height: 34px; }

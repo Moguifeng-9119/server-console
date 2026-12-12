@@ -1,4 +1,4 @@
-import { drawerMax, drawerMin, drawerWidths, historyRanges, inRange, isSessionNames, refreshIntervals, sidebarLimits, splitLimits } from './preferences';
+import { alertTemperature, drawerMax, drawerMin, drawerWidths, historyRanges, inRange, isSessionNames, isThresholds, refreshIntervals, sidebarLimits, splitLimits } from './preferences';
 
 // Only presentation preferences belong in a configuration backup. Session output,
 // commands, authentication and arbitrary storage keys are deliberately excluded.
@@ -10,6 +10,8 @@ const preferenceValidators: Record<string, (value: string) => boolean> = {
   'sc.density.user': (v) => ['compact', 'comfy', 'default'].includes(v),
   'sc.lang': (v) => ['en', 'zh-CN', 'zh-TW', 'de', 'es', 'fr', 'ja', 'ko', 'pt-BR', 'ru'].includes(v),
   'sc.refreshMs': (v) => refreshIntervals.some((interval) => String(interval) === v),
+  'sc.thresholds': (v) => isThresholds(JSON.parse(v)),
+  'sc.tempAlert': (v) => numeric(v, alertTemperature),
   'sc.opaque': toggle,
   'sc.navHidden': toggle,
   'sc.sidebar.w': (v) => numeric(v, sidebarLimits),
@@ -58,12 +60,22 @@ export function exportPresentationBackup(storage: StorageAccess): Record<string,
 
 export function importPresentationBackup(storage: StorageAccess, value: unknown): () => void {
   const values = validatePresentationBackup(value);
-  const previous = Object.keys(values).map((key) => [key, storage.getItem(key)] as const);
+  const previous: Array<[string, string | null]> = [];
   const rollback = () => {
-    for (const [key, text] of previous) { if (text === null) storage.removeItem(key); else storage.setItem(key, text); }
+    // Undo in reverse write order so each intermediate state also fits the quota.
+    for (let i = previous.length - 1; i >= 0; i--) {
+      const [key, text] = previous[i];
+      if (text === null) storage.removeItem(key); else storage.setItem(key, text);
+    }
   };
-  try { for (const [key, text] of Object.entries(values)) storage.setItem(key, text); }
-  catch (error) { rollback(); throw error; }
+  try {
+    for (const [key, text] of Object.entries(values)) {
+      const before = storage.getItem(key);
+      if (before === text) continue;
+      storage.setItem(key, text);
+      previous.push([key, before]);
+    }
+  } catch (error) { rollback(); throw error; }
   return rollback;
 }
 
@@ -79,4 +91,42 @@ export function settlePresentationImport(storage: StorageAccess, receipt: Import
   if (receipt.status === 'committed') importPresentationBackup(storage, JSON.parse(raw));
   storage.removeItem(key);
   return receipt.status === 'committed';
+}
+
+export async function recoverPresentationImports(storage: StorageAccess, receipts: () => Promise<ImportReceipt[]>, timeoutMs = 4000) {
+  const pending = new Set<string>();
+  for (let i = 0; i < storage.length; i++) {
+    const match = /^sc\.pendingImport\.([\w-]{1,100})$/.exec(storage.key(i) || '');
+    if (match) pending.add(match[1]);
+  }
+  if (!pending.size) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let results: ImportReceipt[];
+  try {
+    results = await Promise.race([receipts(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Configuration import lookup timed out')), timeoutMs);
+    })]);
+  } finally { clearTimeout(timer); }
+  // Receipts are newest first. Apply one atomic set so an older change cannot
+  // overwrite a newer one on retry if storage fills during the restore.
+  const committed: string[] = [];
+  const changes: Record<string, string> = {};
+  for (const receipt of results) {
+    if (!pending.has(receipt?.operationId) || !['committed', 'failed'].includes(receipt.status)) continue;
+    const key = 'sc.pendingImport.' + receipt.operationId;
+    if (receipt.status === 'committed') {
+      const raw = storage.getItem(key);
+      if (raw === null) continue;
+      try {
+        const settings = validatePresentationBackup(JSON.parse(raw));
+        for (const [name, value] of Object.entries(settings)) changes[name] ??= value;
+      } catch { continue; }
+      committed.push(key);
+    } else storage.removeItem(key);
+    pending.delete(receipt.operationId);
+  }
+  if (committed.length) importPresentationBackup(storage, changes);
+  for (const key of committed.reverse()) storage.removeItem(key);
+  if (pending.size) throw new Error('Missing or invalid configuration import result');
+  return committed.length > 0;
 }

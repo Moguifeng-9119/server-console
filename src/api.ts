@@ -37,7 +37,7 @@ interface Api {
   setTitleBarTheme: (theme: 'light' | 'dark') => Promise<boolean>;
   notify: (title: string, body: string) => Promise<void>;
   storeInfo: () => Promise<CredentialInfo>;
-  stateWarnings: () => Promise<Array<{ file: string; locked: boolean; backup?: string }>>;
+  stateWarnings: () => Promise<Array<{ file: string; locked: boolean; backup?: string; keychainLocked?: boolean }>>;
   openStateFolder: () => Promise<IpcResult<boolean>>;
   auditList: () => Promise<AuditEntry[]>;
   auditAppend: (entry: { time: string; server: string; action: string; target: string; result: 'ok' | 'failed' }) => Promise<boolean>;

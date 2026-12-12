@@ -121,6 +121,16 @@ function installProductFixture(language) {
     },
     workbenchRequest: (request) => {
       let data = [];
+      if (request.operation === 'workspaceList') data = [{
+        id: 'vision-lab', serverId: 'fake1', name: 'Vision encoder · Experiment 06', cwd: base, gpu: '0,1',
+        taskId: 'job-0', sessionName: 'vision-06', logPath: base + '/runs/06/train.jsonl', localPort: 6006, remotePort: 6006,
+      }];
+      if (request.operation === 'taskList') data = workflow;
+      if (request.operation === 'watchList') data = [{ id: 'memory', serverId: 'fake1', model: 'H100', minFreeGiB: 40, durationSeconds: 120, enabled: true }];
+      if (request.operation === 'ruleList') data = [{ id: 'gpu-temperature', name: 'Training', serverId: 'fake1', metric: 'temperature', threshold: 85, recovery: 78, durationSeconds: 60, enabled: true }];
+      if (request.operation === 'eventList') data = [{ id: 'memory-free', type: 'gpu-available', serverId: 'fake1', title: 'GPU 3 · NVIDIA H100', body: '63.8 GiB available', at: now - 720000 }];
+      if (request.operation === 'notificationGet') data = { enabled: false, types: ['training-anomaly'], adapter: 'auto' };
+      if (request.operation === 'backupImport' && request.apply === false) data = { servers: 4, workspaces: 3, applied: false };
       if (request.operation === 'queueSnapshot') data = {
         ids: workflow.slice(0, 3).map((task) => task.id), tasks: workflow, stopOnFailure: true, revision: 1, paused: false,
       };

@@ -390,7 +390,9 @@
     "removedTip": "Servers in the app are never auto-deleted",
     "locked": "File unavailable. Writes are paused. Check the file and restart the app.",
     "original": "Damaged records were skipped. Original saved as {{backup}}.",
-    "open": "Open data folder"
+    "open": "Open data folder",
+    "keychainLocked": "Saved credentials are unavailable. Server settings are read-only. Unlock the system key store and restart the app.",
+    "startupFailed": "ServerConsole could not load local data. Check the files and permissions in the data folder before restarting."
   },
   "settings": {
     "title": "Settings",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "Some monitoring data is unavailable",
     "gpuProcessesUnavailable": "GPU process data unavailable",
     "logPendingPreview": "Unprocessed log preview",
-    "editLog": "Edit watcher"
+    "editLog": "Edit watcher",
+    "backupRestoreFailed": "Could not restore imported settings. Check free space and restart. The pending settings are retained.",
+    "workspaceHomeMissing": "Could not read the remote home directory. Enter an absolute path.",
+    "workspacePathInvalid": "Enter an absolute path starting with /, up to 4096 characters.",
+    "workspaceOptional": "Task and services (optional)",
+    "workspaceDiscard": "Discard unsaved workspace settings?",
+    "workspaceEdit": "Edit workspace",
+    "workspaceRemove": "Remove “{{name}}”? Remote files and tasks will be kept.",
+    "workspaceNameHint": "Enter a name of 1–120 characters.",
+    "backupPreferences": "Display preferences",
+    "backupInvalid": "Cannot read the backup. Choose a valid ServerConsole backup.",
+    "backupUnconfirmed": "Import not confirmed. Your preferences are saved for retry. Retrying checks the import record.",
+    "backupReview": "Items with matching IDs will be updated. Other items stay in place. Imported reminders and rules start disabled. Commands won’t run automatically.",
+    "condition": "Trigger condition",
+    "ruleRecoveryHint": "Recovery must be at or below an upper limit, or at or above a lower limit.",
+    "quietPair": "Enter both quiet-hours times.",
+    "offlineRuleHint": "Alert when SSH stays disconnected for the selected duration. Clear on reconnection.",
+    "backupSkipped": "Backup prepared. {{n}} records for removed servers were kept locally and excluded.",
+    "backupExported": "Backup prepared.",
+    "syncTab": "Auto-upload"
   },
   "filePreview": {
     "imageTitle": "Image preview",

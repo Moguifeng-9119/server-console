@@ -19,6 +19,9 @@ function jobs() {
       state.calls.push(req);
       let data = [];
       if (req.operation === 'system') data = { filesystems: [], disks: [], networks: [], inodes: [], at: Date.now(), capabilities: {}, platform: 'Linux' };
+      if (req.operation === 'notificationGet') data = { enabled: false, types: ['training-anomaly'] };
+      if (req.operation === 'backupImport' && !req.apply) data = { applied: false, workspaces: 12, servers: 10 };
+      if (req.operation === 'watchList') data = [{ id: 'w1', model: 'H100', minFreeGiB: 60, durationSeconds: 30, enabled: true }];
       if (req.operation === 'queueSnapshot') data = req.serverId === host ? queue : { ids: [], tasks: [], paused: true, revision: 0 };
       if (req.operation === 'queueSnapshot' && state.invalid) data = {};
       if (req.operation === 'taskSave') {
@@ -71,7 +74,7 @@ async function run(browser, url) {
     const testFits = async () => {
       const split = drawer.getByRole('separator'); await split.focus(); await page.keyboard.press('Home');
       await page.waitForFunction(() => document.querySelector('.sheet[role=dialog]')?.clientWidth <= 380);
-      const clipped = await drawer.evaluate((root) => [root, ...root.querySelectorAll('.sheet-body,.sheet-header,.job-header,.job-order li,.job-policy,.workcenter-form,.workcenter-actions,button,pre')]
+      const clipped = await drawer.evaluate((root) => [root, ...root.querySelectorAll('.sheet-body,.sheet-header,.job-header,.job-order li,.job-policy,.workcenter-form,.workcenter-actions,.workspace-form,.source-fields,.source-actions,button,pre')]
         .filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.className + el.textContent.slice(0, 50)));
       assert.deepEqual(clipped, []);
     };
@@ -81,6 +84,12 @@ async function run(browser, url) {
       await page.goto(url, { timeout: 30000 }); await emitSamples(page);
       await page.locator('.resource-card').first().waitFor();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('sc:workbench', { detail: { serverId: 'fake1' } })));
+      await btn(strings.features.workspaces, page.locator('.workcenter-tabs')).click();
+      await page.locator('.workspace-intro button').click();
+      await page.waitForFunction(() => document.querySelector('.workspace-form [name=cwd]')?.value === '/home/demo');
+      await testFits();
+      await drawer.locator('[name=name]').fill('Test'); await drawer.locator('[name=name]').fill('');
+      await close();
       await btn(strings.features.tasks, page.locator('.workcenter-tabs')).click();
       const cards = page.locator('.task-card');
       await cards.last().waitFor();
@@ -182,7 +191,26 @@ async function run(browser, url) {
         assert.equal((await calls('slurmCancel'))[0].token, 'review');
         pass('editing invalidates preview, submit is explicit, job cancellation requires two steps');
       } else await close();
-      pass(locale + ' task and Slurm drawers at minimum width');
+      await page.setViewportSize({ width: 900, height: 600 });
+      const tabs = page.locator('.workcenter-tabs');
+      await btn(strings.features.rulesAndWatches, tabs).click();
+      await page.locator('.alert-rules .rule-entry').waitFor();
+      await page.locator('.alert-rules [name=metric]').selectOption('occupiedIdle');
+      const checkPanel = async () => {
+        const clipped = await page.locator('.workcenter').evaluate((root) => [root,
+          ...root.querySelectorAll('fieldset,.card,.workcenter-form,.workcenter-tabs,button,.rule-entry,.backup-name,.backup-preview,dl,dt')]
+          .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 2 && getComputedStyle(el).textOverflow !== 'ellipsis')
+          .map((el) => el.className + el.textContent.slice(0, 50)));
+        assert.deepEqual(clipped, []);
+      };
+      await checkPanel();
+      await btn(strings.features.tools, tabs).click();
+      await page.locator('.backup-picker input').setInputFiles({ name: 'abc'.repeat(65) + '.json',
+        mimeType: 'application/json', buffer: Buffer.from('{"format":"serverconsole-config","version":1}') });
+      await btn(strings.features.preview, page.locator('.backup-panel')).click();
+      await page.locator('.backup-preview').waitFor();
+      await checkPanel();
+      pass(locale + ' workspace, task and Slurm drawers at minimum width, reminders and backup counts');
     } catch (error) {
       console.error(locale, errors); await page.screenshot({ path: path.join(out, 'failure-' + locale + '.png') }); throw error;
     } finally { await page.close(); }

@@ -4,10 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[Descargar](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Incidencias](https://github.com/Moguifeng-9119/server-console/issues) · [Historial de cambios](CHANGELOG.md)
-
-![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-252525)
+[Descargar](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Incidencias](https://github.com/Moguifeng-9119/server-console/issues) · [Historial de cambios](CHANGELOG.md) · [CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml)
 
 ![Recursos GPU de varios servidores](assets/screenshots/workbench-light.png)
 
@@ -96,6 +93,6 @@ El registro de validación detalla las pruebas SSH reales, los paquetes de escri
 
 La aplicación y el README están disponibles en diez idiomas. Las traducciones asistidas necesitan revisión nativa. La salida remota conserva su idioma. Las capturas y la demostración usan datos simulados y el tema claro.
 
-[Experimentos](assets/screenshots/experiments.png) · [Historial](assets/screenshots/history.png) · [Ajustes](assets/screenshots/settings-en.png) · [Todas las capturas](assets/screenshots/)
+[Experimentos](assets/screenshots/experiments.png) · [Espacios de experimento](assets/screenshots/workspace.png) · [Copia y migración](assets/screenshots/backup.png) · [Historial](assets/screenshots/history.png) · [Ajustes](assets/screenshots/settings-en.png) · [Todas las capturas](assets/screenshots/)
 
 [Localización](docs/LOCALIZATION.md) · [Cómo contribuir](CONTRIBUTING.md) · [MIT](LICENSE)

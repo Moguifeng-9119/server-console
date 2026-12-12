@@ -390,7 +390,9 @@
     "removedTip": "不会自动删除程序里的服务器",
     "locked": "无法读取，已暂停写入。请检查文件后重启应用。",
     "original": "记录损坏，未加载。原始内容保存在 {{backup}}。",
-    "open": "打开数据目录"
+    "open": "打开数据目录",
+    "keychainLocked": "无法读取已保存的凭据，服务器配置已暂停写入。请解锁系统密钥库并重启应用。",
+    "startupFailed": "无法加载本地配置。请检查数据目录中的文件和读写权限，然后重新启动。"
   },
   "settings": {
     "title": "设置",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "部分监控数据不可用",
     "gpuProcessesUnavailable": "GPU 进程信息不可用",
     "logPendingPreview": "未处理日志预览",
-    "editLog": "编辑监视器"
+    "editLog": "编辑监视器",
+    "backupRestoreFailed": "上次导入的界面设置暂时无法恢复。请检查可用空间并重启，导入记录已保留。",
+    "workspaceHomeMissing": "无法读取远端主目录，请手动填写绝对路径。",
+    "workspacePathInvalid": "请输入以 / 开头的绝对路径，最长 4096 个字符。",
+    "workspaceOptional": "任务与服务（可选）",
+    "workspaceDiscard": "放弃未保存的工作区设置吗？",
+    "workspaceEdit": "编辑工作区",
+    "workspaceRemove": "移除工作区“{{name}}”吗？远端文件和任务会保留。",
+    "workspaceNameHint": "请输入 1 到 120 个字符的名称。",
+    "backupPreferences": "界面偏好",
+    "backupInvalid": "无法读取备份，请选择有效的 ServerConsole 备份。",
+    "backupUnconfirmed": "尚未收到本次导入的确认，已保留偏好设置，重试时会核对导入记录。",
+    "backupReview": "同一 ID 的项目会更新，其他项目保留。导入的提醒和规则默认停用，命令不会自动运行。",
+    "condition": "触发条件",
+    "ruleRecoveryHint": "上限告警的恢复值应不高于触发值，下限告警则相反。",
+    "quietPair": "请同时填写静默时段的开始和结束时间。",
+    "offlineRuleHint": "SSH 连接中断达到设定时长后提醒，重新连上后解除。",
+    "backupSkipped": "备份已生成。已移除服务器关联的 {{n}} 条记录仅保留在本机。",
+    "backupExported": "备份已生成。",
+    "syncTab": "保存即上传"
   },
   "filePreview": {
     "imageTitle": "图片预览",

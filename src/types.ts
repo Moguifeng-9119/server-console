@@ -47,7 +47,7 @@ export interface HistoryResult {
   devices: Array<{ device: string; label: string; metric: string }>;
 }
 export interface AlertRecord { id: string; serverId: string; serverName: string; type: string; createdAt: number; resolvedAt?: number }
-export interface CredentialInfo { encryptionAvailable: boolean; backend: string; mode: 'encrypted' | 'session'; migrationError?: string }
+export interface CredentialInfo { encryptionAvailable: boolean; backend: string; mode: 'encrypted' | 'session'; migrationError?: string; keychainLocked?: boolean }
 
 export type ServerStatus = 'online' | 'offline' | 'auth' | 'timeout';
 

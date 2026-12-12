@@ -93,11 +93,14 @@ Review the state of remote tasks directly before launching replacements.
 | Symptom | First checks |
 | --- | --- |
 | Missing GPU | Run `nvidia-smi` on the remote host; check PATH, container GPU visibility and collection errors |
+| First encrypted save takes longer on Windows | A new Windows app profile waits up to 15 seconds for the local encryption key. If it times out, check disk space and retry |
 | Stale metrics | Check sample timestamps and connection errors. Overview polls every node at the configured interval; only a detail view slows background nodes |
 | Long prefix verification | Check the verified-byte counter. A large partial requires a full read |
 | Resume refused | Check changed sources, missing legacy inputs, changed endpoints and pending cleanup |
 | Direct transfer unavailable | Check both rsync installations, source-to-target SSH connectivity and trusted fingerprints; inspect fallback details |
 | Credentials requested after restart | Check Security for the OS storage backend; unavailable secure storage keeps new credentials for the session only |
+| Saved credentials are locked | Unlock your OS key store and restart. The app protects the original server records against changes while locked |
+| Startup recovery failed | Open the data folder from the dialog. Preserve all files, including the import journal. Check storage and permissions before restarting. If the journal is damaged, recover from a known good copy |
 | Cleanup failure | Check the original endpoint, permissions and journal-write errors; inspect only the exact recorded paths |
 
 ## Source map

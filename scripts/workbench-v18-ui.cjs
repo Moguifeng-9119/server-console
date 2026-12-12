@@ -36,6 +36,10 @@ function installWorkbenchFixture() {
   const original = window.api;
   const state = window.__v18 = { calls: [], writes: [], workspaces: [{ id: 'workspace', serverId: 'fake1', name: 'Training workspace', cwd: '/data/experiment', gpu: '0', sessionName: 'existing train', logPath: '/data/experiment/train.log' }] };
   window.api = new Proxy(original, { get: (target, key) => {
+    if (key === 'sftpHome' && state.home === 'offline') return async () => ({ ok: false, error: 'Offline' });
+    if (key === 'sftpHome' && state.home === 'deferred') return () => new Promise((resolve) => {
+      state.resolveHome = () => resolve({ ok: true, data: '/home/delayed' });
+    });
     if (key === 'terminalWrite') return (...args) => { state.writes.push(args); return Promise.resolve(true); };
     if (key === 'historyQuery') return (query) => {
       state.calls.push({ operation: 'historyQuery', ...query });
@@ -46,14 +50,19 @@ function installWorkbenchFixture() {
     };
     if (key === 'workbenchRequest') return (request) => {
       state.calls.push(request); let data;
-      if (request.operation === 'backupImport' && request.apply && state.holdImport) return new Promise((resolve) => { state.completeImport = () => { state.mainApplied = true; resolve({ ok: true, data: { imported: true } }); }; });
+      if (request.operation === 'backupImport' && request.apply && state.holdImport) return new Promise((resolve) => { state.completeImport = () => { state.mainApplied = true; resolve({ ok: true, data: { operationId: request.operationId, status: 'committed', applied: true } }); }; });
       switch (request.operation) {
         case 'system': data = { filesystems: [], inodes: [], disks: [], networks: [], capabilities: { ratesReady: true } }; break;
         case 'envList': case 'taskList': case 'usageReport': case 'templateList': data = []; break;
         case 'workspaceList': data = state.workspaces.filter((item) => item.serverId === request.serverId); break;
-        case 'workspaceSave': { const item = { ...request.workspace, id: 'saved-workspace' }; state.workspaces.push(item); data = item; break; }
+        case 'workspaceSave': {
+          const item = { ...request.workspace, id: request.workspace.id || 'saved-workspace' };
+          state.workspaces = [...state.workspaces.filter((w) => w.id !== item.id), item];
+          data = item; break;
+        }
         case 'workspaceDelete': state.workspaces = state.workspaces.filter((item) => item.id !== request.id); data = true; break;
-        case 'eventList': data = [{ id: 'event', serverId: request.serverId, at: Date.now() - 2500, title: 'Fixture task completed', type: 'task' }]; break;
+        case 'eventList': data = [{ id: 'event', serverId: request.serverId, at: Date.now() - 2500, title: 'Fixture task completed', type: 'task-finished' },
+          { id: 'alarm', serverId: request.serverId, at: Date.now() - 300000, title: 'Temperature', type: 'rule-triggered' }]; break;
         case 'tmux.list': data = { available: true, sessions: [{ name: 'existing train', windows: 1, attached: 0 }] }; break;
         case 'tmux.attach': data = { command: "tmux attach-session -t 'existing train'" }; break;
         case 'gpuDiagnostics': data = { at: Date.now(), available: true, devices: [{ index: 0, uuid: 'fixture', metrics: { pstate: { value: 'P0', supported: true }, 'ecc.mode.current': { value: null, supported: false } } }], layout: 'GPU 0: SIMULATED' }; break;
@@ -65,7 +74,8 @@ function installWorkbenchFixture() {
         case 'notificationSave': data = { enabled: request.settings.enabled }; break;
         case 'notificationTest': data = state.notificationResult || { delivered: true }; break;
         case 'backupExport': data = { format: 'serverconsole-config', version: 1, credentialsIncluded: false }; break;
-        case 'backupImport': data = request.apply ? { imported: true } : { counts: { workspaces: 1 }, preview: true }; break;
+        case 'backupImport': data = request.apply ? { operationId: 'different-receipt', status: 'committed' } : { servers: 2, workspaces: 1, applied: false }; break;
+        case 'backupResults': data = []; break;
         default: data = {};
       }
       return Promise.resolve({ ok: true, data });
@@ -93,6 +103,38 @@ async function main() {
     const open = async () => page.evaluate(() => window.dispatchEvent(new CustomEvent('sc:workbench', { detail: { serverId: 'fake1' } })));
     await open(); await page.getByRole('button', { name: 'Experiment workspaces', exact: true }).click(); await page.getByRole('heading', { name: /Training workspace/ }).waitFor();
     assert.equal(await page.locator('.workcenter-nav-group').count(), 4); pass('work center has grouped navigation and saved experiment cards');
+    const create = page.locator('.workspace-intro button'), dialog = page.locator('.sheet:has(.workspace-form)');
+    const field = (name) => dialog.locator('[name="' + name + '"]');
+    const submit = dialog.getByRole('button', { name: 'Save', exact: true });
+    await create.click(); await page.waitForFunction(() => document.querySelector('.workspace-form [name=cwd]')?.value === '/home/demo');
+    await field('name').fill('First check');
+    await field('remotePort').fill('0'); await field('localPort').fill('oops'); await field('logPath').fill('logs.txt');
+    await submit.click(); await dialog.locator('[role=alert]').nth(2).waitFor();
+    assert.equal(await page.evaluate(() => window.__v18.calls.filter((call) => call.operation === 'workspaceSave').length), 0);
+    await field('remotePort').fill('6006'); await field('localPort').fill('6106'); await field('logPath').fill('/home/demo/log.txt');
+    await submit.click(); await dialog.waitFor({ state: 'hidden' });
+    const added = page.locator('.workspace-card').filter({ hasText: 'First check' });
+    await added.getByRole('button', { name: 'Edit' }).click(); assert.equal(await field('remotePort').inputValue(), '6006');
+    await field('name').fill('Updated check'); await submit.click();
+    const revised = page.locator('.workspace-card').filter({ hasText: 'Updated check' });
+    await revised.waitFor(); assert.equal(await page.locator('.workspace-card').count(), 2);
+    assert.equal(await page.evaluate(() => window.__v18.workspaces.find((w) => w.name === 'Updated check')?.cwd), '/home/demo');
+    page.once('dialog', (d) => d.accept()); await revised.getByRole('button', { name: 'Remove' }).click(); await revised.waitFor({ state: 'hidden' });
+    pass('workspace drawer pre-fills home, validates ports and paths, updates the same record and confirms removal');
+    await page.evaluate(() => { window.__v18.home = 'offline'; });
+    await create.click(); await dialog.getByText(/could not read the remote home/i).waitFor();
+    assert.equal(await field('cwd').inputValue(), '');
+    await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' });
+    await page.evaluate(() => { window.__v18.home = 'deferred'; });
+    await create.click(); await field('cwd').fill('/manual'); await field('cwd').fill('');
+    await page.waitForFunction(() => !!window.__v18.resolveHome);
+    await page.evaluate(() => window.__v18.resolveHome());
+    await field('name').fill('Unsaved');
+    assert.equal(await field('cwd').inputValue(), '');
+    page.once('dialog', (d) => d.dismiss()); await page.keyboard.press('Escape'); assert.equal(await field('name').inputValue(), 'Unsaved');
+    page.once('dialog', (d) => d.accept()); await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' });
+    await page.evaluate(() => { window.__v18.home = 'ready'; });
+    pass('offline and delayed home lookups preserve user input and unsaved workspace drafts');
     await page.locator('.workspace-card').getByRole('button', { name: 'Terminal', exact: true }).click();
     await page.waitForFunction(() => window.__v18.writes.some(([, command]) => command.includes('tmux attach-session')));
     assert.equal(await page.evaluate(() => window.__v18.writes.filter(([, command]) => command.includes('tmux attach-session')).length), 1);
@@ -179,6 +221,13 @@ async function main() {
     await page.getByRole('button', { name: 'Live', exact: true }).click(); assert.equal(await page.getByLabel('End time', { exact: true }).inputValue(), ''); pass('history end-time control returns to live without stale field state');
     await page.locator('.monitor-toolbar select').first().selectOption('disk:nvme0'); await page.locator('.monitor-stats').getByText(/MiB\/s/).first().waitFor(); pass('disk I/O history uses rate units');
     await page.locator('.history-events summary').click(); await page.locator('.history-events').getByText(/Fixture task completed/).waitFor(); pass('history shows task events on the selected timeline');
+    const markers = page.locator('.history-marker circle');
+    assert.deepEqual(await markers.evaluateAll((items) => items.map((node) => node.getAttribute('fill'))), ['var(--text-dim)', 'var(--warn)']);
+    await markers.last().scrollIntoViewIfNeeded();
+    assert(await markers.last().evaluate((node) => {
+      const r = node.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === node;
+    }));
+    pass('only alarm markers carry a severity color and the marker tooltip is reachable');
     const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'CSV', exact: true }).click(); assert((await download).suggestedFilename().endsWith('.csv')); pass('historical series export as CSV');
     await open(); await page.getByRole('button', { name: 'GPU diagnostics', exact: true }).click(); await page.getByRole('button', { name: 'Inspect', exact: true }).click(); await page.getByRole('cell', { name: 'Unavailable', exact: true }).waitFor(); pass('GPU diagnostics disclose unsupported metrics');
     await page.getByRole('button', { name: 'Slurm jobs', exact: true }).click(); await page.getByLabel('Job ID', { exact: true }).fill('123'); await page.getByRole('button', { name: 'Inspect', exact: true }).click(); await page.locator('.workcenter-output').getByText(/JobId=123/).waitFor();
@@ -188,15 +237,29 @@ async function main() {
     await page.getByRole('button', { name: 'Send test', exact: true }).click();
     await page.getByRole('alert').getByText(/Notification not delivered/).waitFor();
     pass('a disabled notification cannot be reported as delivered');
+    await page.getByLabel('Import backup', { exact: true }).setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{"') });
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: /Cannot read the backup/ }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Import selected backup' }).count(), 0);
+    pass('broken backup input cannot be applied');
     await page.getByLabel('Import backup', { exact: true }).setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'serverconsole-config', version: 1, presentation: { 'sc.theme.user': 'dark' } })) });
     await page.getByRole('button', { name: 'Preview', exact: true }).click(); await page.getByRole('button', { name: 'Import selected backup', exact: true }).waitFor();
+    assert.deepEqual(await page.locator('.backup-preview dd').allTextContents(), ['2', '1', '0', '0', '0', '1']);
     assert.equal(await page.evaluate(() => window.__v18.calls.filter((call) => call.operation === 'backupImport' && call.apply === true).length), 0);
+    const previousTheme = await page.evaluate(() => localStorage.getItem('sc.theme.user'));
+    await page.getByRole('button', { name: 'Import selected backup', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: /Import not confirmed/ }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('sc.theme.user')), previousTheme);
+    pass('an unrelated import receipt never applies staged preferences');
     await page.evaluate(() => { window.__v18.holdImport = true; });
     await page.getByRole('button', { name: 'Import selected backup', exact: true }).click();
     await page.waitForFunction(() => Boolean(window.__v18.completeImport));
     await page.locator('.nav > button').first().click();
     await page.evaluate(() => window.__v18.completeImport());
     await page.waitForFunction(() => window.__v18.mainApplied && localStorage.getItem('sc.theme.user') === 'dark');
+    const retries = await page.evaluate(() => window.__v18.calls.filter((call) => call.operation === 'backupImport' && call.apply).map((call) => call.operationId));
+    assert.equal(retries.length, 2); assert.ok(retries[0]); assert.equal(retries[0], retries[1]);
+    assert.equal(await page.evaluate((id) => localStorage.getItem('sc.pendingImport.' + id), retries[0]), null);
     pass('a committed backup remains applied when leaving the work center');
     assert.deepEqual(errors, []); pass('all new workflows have no uncaught renderer errors');
     fs.writeFileSync(path.join(output, 'checks.json'), JSON.stringify({ at: new Date().toISOString(), scope: 'Production renderer with explicitly simulated IPC; remote behavior has separate acceptance tests', checks, errors }, null, 2));

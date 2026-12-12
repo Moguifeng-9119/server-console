@@ -6,9 +6,13 @@ Read the server label and connection/sample state before operating a task.
 
 ## Experiment workspaces
 
-Save a name, server and absolute remote working directory. Optional fields include
-GPU selection, task reference, tmux session, log path and service ports. Saving a
-workspace records context; it does not execute its commands or reserve its GPUs.
+Choose **Experiment workspaces** and open the [workspace drawer](../assets/screenshots/workspace.png).
+Enter a name. A new workspace starts in the remote home directory if SFTP
+can read it. When offline, enter an absolute path. A late response keeps
+any path you have already typed. Use **Edit** on a saved card to change it.
+Optional fields include GPU selection, task reference, tmux session, log path
+and service ports. Saving a workspace records context without running commands
+or reserving GPUs.
 Use explicit terminal/file actions to enter the saved context. Only open a tmux
 session after checking its server and session name. A remote process survives a
 desktop restart only when managed remotely, for example with tmux or a task runner.
@@ -38,12 +42,16 @@ truncation resets the offset. Use a narrowly scoped file and matching expression
 to extract training step/epoch/loss. Bounded reading can skip an excessive backlog;
 the UI should expose skipped data rather than imply complete log capture.
 
-GPU-availability notifications observe conditions over time. They do not reserve
-a card. Alert rules support sustained conditions and recovery; offline status must
-reach the same rule evaluator. HTTPS webhook delivery is optional and disabled
-until the user saves/enables it. Test delivery explicitly. Tokens remain local and
-are excluded from configuration exports. Delivery errors and cooldowns do not
-change the underlying monitoring condition.
+Open [Reminders & rules](../assets/screenshots/reminders.png) and choose a GPU
+model, minimum free memory and duration. One card must meet all three conditions
+continuously. A reminder pauses after firing. It does not reserve the GPU.
+
+Set a trigger and recovery threshold for temperature or utilization. For example,
+trigger above 85 °C and recover at 80 °C to avoid repeated alerts near the limit.
+The occupied-but-idle rule checks low utilization and high memory use on the
+same GPU. The offline rule uses connection status. Set both quiet hours or leave
+both blank. If the remote collector handles alerts, configure its rules there.
+Delivery errors and cooldowns do not change the underlying monitoring condition.
 
 **Diagnostics & backup → Notifications** handles task, resource and training
 events. The separate threshold webhook in **Settings → Monitoring** retains
@@ -139,9 +147,18 @@ preferences; they omit passwords, passphrases, private-key contents, environment
 secrets and webhook URLs. Review command templates for application-specific
 secrets that pattern-based redaction cannot recognize.
 
-Import first previews section counts. Apply only after reviewing that preview.
-Import merges configuration and retains a local pre-import recovery export;
-imported rules are disabled and schedules are not started. Rebind key paths and
+Choose **Diagnostics & backup** and open a file in **Backup & migration**.
+Check the [preview](../assets/screenshots/backup.png) before confirming. Matching
+IDs update display settings. An existing connection keeps its authentication
+method. A conflicting host, port, account or jump host blocks the import.
+Records for removed servers remain on the original computer and the export
+reports how many were skipped. Other items stay in place. Imported rules and reminders start
+disabled. Schedules stay off. If the reply is interrupted, retrying the same
+preview checks the existing operation ID. Restart to apply the imported language,
+appearance, panel sizes, terminal layout and monitoring thresholds. The app
+checks for committed changes before displaying the first page.
+
+The app keeps a local pre-import recovery export. Rebind key paths and
 enter credentials on the new computer. The recovery export is also credential-free,
 so it cannot replace a separate secure backup of your own SSH keys.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isThresholds, readSessionNames } from '../src/telemetry/preferences';
-import { exportPresentationBackup, importPresentationBackup, validatePresentationBackup, stagePresentationImport, settlePresentationImport } from '../src/telemetry/config-backup';
+import { exportPresentationBackup, importPresentationBackup, validatePresentationBackup, stagePresentationImport, settlePresentationImport, recoverPresentationImports } from '../src/telemetry/config-backup';
 
 function storage(seed: Record<string, string> = {}) {
   const values = new Map(Object.entries(seed));
@@ -19,17 +19,71 @@ describe('configuration presentation migration', () => {
   it('round trips recognized drawer and workspace preferences without copying other stored values', () => {
     const layout = { 'sc.panel.editor.width': '922', 'sc.term.ratio.host-1.columns': '60', 'sc.term.ratio.host-1.rows': '40',
       'sc.fm.split': '25', 'sc.sidebar.w': '320', 'sc.navHidden': '0', 'sc.opaque': '1', 'sc.homeView': 'experiments',
-      'sc.history.range': '604800000', 'sc.gpu.matrix': 'true' };
-    const copy = exportPresentationBackup(storage({ ...layout, 'sc.term.output.host-1': 'no', 'sc.panel.unknown.width': '520' }));
+      'sc.history.range': '604800000', 'sc.gpu.matrix': 'true', 'sc.panel.workspace.width': '420',
+      'sc.thresholds': '{"warn":35,"high":60,"crit":100}', 'sc.tempAlert': '98' };
+    const copy = exportPresentationBackup(storage({ ...layout, 'sc.term.output.host-1': 'no',
+      'sc.panel.unknown.width': '520', 'sc.alertsEnabled': 'true', 'sc.webhook.url': 'no' }));
     expect(copy).toEqual(layout);
     const fresh = storage();
     const undo = importPresentationBackup(fresh, copy);
     expect(exportPresentationBackup(fresh)).toEqual(layout);
     undo(); expect(fresh.length).toBe(0);
     for (const item of [{ 'sc.panel.transfer.width': '380' }, { 'sc.panel.editor.width': '2000' }, { 'sc.opaque': 'true' },
-      { 'sc.term.ratio.gpu.rows': '19' }, { 'sc.fm.split': '81' }, { 'sc.homeView': 'files' }, { 'sc.history.range': '2' }]) {
+      { 'sc.term.ratio.gpu.rows': '19' }, { 'sc.fm.split': '81' }, { 'sc.homeView': 'files' }, { 'sc.history.range': '2' },
+      { 'sc.tempAlert': '111' }, { 'sc.thresholds': '{"warn":60,"high":50,"crit":95}' }, { 'sc.thresholds': 'null' }]) {
       expect(() => validatePresentationBackup(item)).toThrow();
     }
+  });
+  it('restores older pending preferences before the latest commit and skips IPC for a clean startup', async () => {
+    const target = storage();
+    expect(await recoverPresentationImports(target, async () => { throw new Error('unexpected call'); })).toBe(false);
+    stagePresentationImport(target, 'old', { 'sc.lang': 'fr', 'sc.theme.user': 'light' });
+    stagePresentationImport(target, 'rejected', { 'sc.theme.user': 'dark' });
+    stagePresentationImport(target, 'new', { 'sc.lang': 'ja' });
+    expect(await recoverPresentationImports(target, async () => [
+      { operationId: 'new', status: 'committed' }, { operationId: 'rejected', status: 'failed' }, { operationId: 'old', status: 'committed' },
+    ])).toBe(true);
+    expect(exportPresentationBackup(target)).toEqual({ 'sc.lang': 'ja', 'sc.theme.user': 'light' });
+    expect(target.length).toBe(2);
+  });
+  it('retains pending data for recovery when the backend has no committed result', async () => {
+    const target = storage({ 'sc.lang': 'en' });
+    stagePresentationImport(target, 'offline', { 'sc.lang': 'ko' });
+    await expect(recoverPresentationImports(target, async () => [])).rejects.toThrow(/Missing/);
+    expect(target.getItem('sc.pendingImport.offline')).not.toBeNull();
+    expect(target.getItem('sc.lang')).toBe('en');
+  });
+  it('does not block startup or apply a late lookup after the startup budget', async () => {
+    const target = storage({ 'sc.lang': 'en' });
+    stagePresentationImport(target, 'slow', { 'sc.lang': 'fr' });
+    let finish!: () => void;
+    await expect(recoverPresentationImports(target, () => new Promise((resolve) => {
+      finish = () => resolve([{ operationId: 'slow', status: 'committed' }]);
+    }), 10)).rejects.toThrow(/timed out/);
+    finish(); await Promise.resolve();
+    expect(target.getItem('sc.pendingImport.slow')).not.toBeNull();
+    expect(target.getItem('sc.lang')).toBe('en');
+  });
+  it('restores valid imports even with an unreadable staged record', async () => {
+    const target = storage({ 'sc.pendingImport.bad': '{' });
+    stagePresentationImport(target, 'ok', { 'sc.lang': 'fr' });
+    await expect(recoverPresentationImports(target, async () => [
+      { operationId: 'bad', status: 'committed' }, { operationId: 'ok', status: 'committed' },
+    ])).rejects.toThrow(/invalid/);
+    expect(target.getItem('sc.pendingImport.bad')).toBe('{');
+    expect(target.getItem('sc.pendingImport.ok')).toBeNull();
+    expect(target.getItem('sc.lang')).toBe('fr');
+  });
+  it('rolls back newer writes first so the old values fit a full storage quota', () => {
+    const target = storage({ 'sc.lang': 'zh-CN' });
+    const write = target.setItem;
+    target.setItem = (key, value) => {
+      const other = Object.entries(exportPresentationBackup(target)).reduce((n, [k, v]) => k === key ? n : n + v.length, 0);
+      if (other + value.length > 5) throw new Error('quota');
+      write(key, value);
+    };
+    expect(() => importPresentationBackup(target, { 'sc.lang': 'fr', 'sc.opaque': '1', 'sc.theme.user': 'dark' })).toThrow('quota');
+    expect(exportPresentationBackup(target)).toEqual({ 'sc.lang': 'zh-CN' });
   });
   it('leaves live preferences unchanged until a committed import receipt is available after reload', () => {
     const target = storage({ 'sc.lang': 'en' }); stagePresentationImport(target, 'pending', { 'sc.lang': 'fr' });

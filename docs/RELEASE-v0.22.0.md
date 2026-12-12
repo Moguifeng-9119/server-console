@@ -15,6 +15,16 @@ Edit files, inspect long logs and run a sequence of training jobs from one works
   to cancel an individual job owned by your account.
 - Drag a terminal divider or focus it and use the arrow keys. Each server
   remembers separate sizes for rows and columns. Press Enter to reset a split.
+- Create and edit experiment workspaces in a resizable drawer. New workspaces
+  use the remote home directory when available. Offline paths can be entered by hand.
+- Preview backup contents by category. Interrupted imports recover settings
+  before the first page loads. Retrying a preview checks the same import record.
+- Set GPU reminders, trigger and recovery thresholds, and quiet hours. Offline
+  alerts use connection status. Restored rules stay off until you enable them.
+- Keep encrypted credentials intact when the OS key store becomes unavailable.
+  A recovery dialog opens the local data folder if startup cannot finish safely.
+- On a new Windows profile the first encrypted save may take a few seconds.
+  The app waits for the profile key before confirming that it saved a secret.
 
 Card buttons stay in place when the pointer crosses an edge. Temperature
 warnings use the configured temperature limit. Expired process data no

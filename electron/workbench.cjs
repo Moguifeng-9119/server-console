@@ -6,6 +6,7 @@ const { Worker } = require('node:worker_threads');
 const { redact } = require('./redaction.cjs');
 const { TaskQueue } = require('./task-queue.cjs');
 const { SlurmManager } = require('./slurm.cjs');
+const { workbenchItem } = require('./workbench-items.cjs');
 
 function runLogWorker(lines, patterns, mode, trackLoss, context = null, onTraining = null) {
   return new Promise((resolve, reject) => {
@@ -141,6 +142,9 @@ class WorkbenchManager {
     for (const key of ['tasks', 'queues', 'slurm', 'watches', 'rules', 'events', 'templates', 'logs', 'env']) {
       if (Array.isArray(saved[key])) this.data[key] = saved[key];
     }
+    for (const rule of this.data.rules) {
+      if (rule.metric === 'offline') Object.assign(rule, { threshold: 1, recovery: 0, direction: 'above' });
+    }
     for (const queue of this.data.queues) {
       if (this.data.tasks.some((task) => task.pendingLaunch && queue.ids.includes(task.id))) {
         queue.paused = true; queue.reason = 'launch'; queue.revision++;
@@ -259,6 +263,7 @@ class WorkbenchManager {
       if (observedAt - state.since >= watch.durationSeconds * 1000) { watch.enabled = false; watch.firedAt = at; this.event('gpu-available', snapshot.id, 'GPU available', `${gpu.name} · GPU ${gpu.index} · ${((gpu.memTotal - gpu.memUsed) / 1024).toFixed(1)} GiB free`, { watchId: watch.id }); }
     }
     for (const rule of this.data.rules.filter((r) => r.enabled && (!r.serverId || r.serverId === snapshot.id))) {
+      if (rule.metric === 'offline' && !['online', 'offline', 'auth', 'timeout'].includes(snapshot.status)) continue;
       if (snapshot.lastLane && rule.metric !== 'offline' && snapshot.lastLane !== (rule.metric === 'cpuUsage' ? 'system' : 'gpu') && rule.metric !== 'occupiedIdle') continue;
       const key = 'rule:' + rule.id + ':' + snapshot.id;
       const state = this.progress.get(key) || { active: false, notified: 0, devices: new Map() };
@@ -285,7 +290,7 @@ class WorkbenchManager {
       }
       const values = observations.map((o) => o.value);
       const recovered = values.length > 0 && values.length === expectedCount && values.every((v) => rule.metric === 'occupiedIdle' ? v === 0 : rule.direction === 'below' ? v >= rule.recovery : v <= rule.recovery);
-      if (state.active && recovered) { state.active = false; this.event('rule-recovered', snapshot.id, rule.name + ' · recovered', 'The recovery threshold was reached.', { ruleId: rule.id }); }
+      if (state.active && recovered && !values.some(hit)) { state.active = false; this.event('rule-recovered', snapshot.id, rule.name + ' · recovered', 'The recovery threshold was reached.', { ruleId: rule.id }); }
       const sustained = observations.some((o) => { const d = state.devices.get(o.id); return hit(o.value) && d?.since != null && o.at - d.since >= rule.durationSeconds * 1000; });
       if (!state.active && sustained && (!state.notified || at - state.notified >= rule.cooldownSeconds * 1000) && !this.quiet(rule, at)) { state.active = true; state.notified = at;
         const idle = rule.metric === 'occupiedIdle' ? observations.filter((o) => hit(o.value)).map((o) => ({ card: gs.find((g) => (g.uuid || String(g.index)) === o.id)?.index, users: o.users })) : null;
@@ -396,12 +401,31 @@ class WorkbenchManager {
     if (op === 'taskLog') { const task = this.task(idOf(r.id)); if (!task.remoteId) return { text: '', truncated: false }; return { text: await this.exec(task.serverId, 'tail -c 262144 -- ' + taskPath(task.remoteId) + '/output.log'), truncated: true }; }
     if (op === 'taskDelete') { const task = this.task(idOf(r.id)); if (task.pendingLaunch || this.running.has(task.id) || this.stopping.has(task.id) || ['starting', 'running', 'unknown'].includes(task.status)) throw new Error('A live task must remain tracked'); this.commitLists({ tasks: this.data.tasks.filter((t) => t.id !== task.id) }); return true; }
     if (op === 'watchList' || op === 'ruleList' || op === 'templateList') return clone(this.data[op === 'watchList' ? 'watches' : op === 'ruleList' ? 'rules' : 'templates'].filter((t) => !sid || !t.serverId || t.serverId === sid));
-    if (op === 'watchSave') { this.checkServer(sid); return this.upsert('watches', { id: r.id, serverId: sid, model: text(r.model, 120), minFreeGiB: Math.max(0, finite(r.minFreeGiB)), durationSeconds: Math.max(0, Math.min(86400, finite(r.durationSeconds, 30))), enabled: r.enabled !== false }); }
-    if (op === 'ruleSave') { if (sid) this.checkServer(sid); if (!['gpuUtil', 'temperature', 'memoryPercent', 'cpuUsage', 'offline', 'occupiedIdle'].includes(r.metric)) throw new Error('Invalid alert metric'); if (![r.threshold, r.recovery].every((v) => Number.isFinite(Number(v)))) throw new Error('Invalid alert threshold'); const direction = r.direction === 'below' ? 'below' : 'above'; // occupiedIdle 语义反转：threshold=util 上限、recovery=mem 下限，天然 recovery ≥ threshold
-if (r.metric === 'occupiedIdle' ? +r.recovery < +r.threshold : direction === 'above' ? +r.recovery > +r.threshold : +r.recovery < +r.threshold) throw new Error('Recovery must provide hysteresis'); for (const key of ['quietStart', 'quietEnd']) if (r[key] && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(r[key])) throw new Error('Invalid quiet hours'); return this.upsert('rules', { id: r.id, serverId: sid, name: text(r.name || r.metric, 120), metric: r.metric, direction, threshold: +r.threshold, recovery: +r.recovery, durationSeconds: Math.max(0, finite(r.durationSeconds, 30)), cooldownSeconds: Math.max(0, finite(r.cooldownSeconds, 300)), quietStart: r.quietStart || '', quietEnd: r.quietEnd || '', enabled: r.enabled !== false }); }
-    if (op === 'templateSave') { const command = text(r.command, 65536); if (!command.trim()) throw new Error('Enter a command template'); return this.upsert('templates', { id: r.id, name: text(r.name || 'Command', 120), command }); }
+    if (['watchSave', 'ruleSave', 'templateSave'].includes(op)) {
+      const kind = op === 'watchSave' ? 'watches' : op === 'ruleSave' ? 'rules' : 'templates';
+      if (kind !== 'templates' && (kind === 'watches' || sid)) this.checkServer(sid);
+      const item = workbenchItem(kind, r, sid);
+      const existing = item.id && this.data[kind].find((saved) => saved.id === item.id);
+      if (existing && 'serverId' in item && (existing.serverId || '') !== item.serverId) throw new Error('Item belongs to another server');
+      return this.upsert(kind, item);
+    }
+    if (op === 'watchEnabled' || op === 'ruleEnabled') {
+      const kind = op === 'watchEnabled' ? 'watches' : 'rules';
+      const id = idOf(r.id), existing = this.data[kind].find((item) => item.id === id);
+      if (!existing || typeof r.enabled !== 'boolean') throw new Error('Invalid alert item');
+      if (existing.serverId && existing.serverId !== sid) throw new Error('Item belongs to another server');
+      if (existing.serverId) this.checkServer(existing.serverId);
+      if (existing.enabled === r.enabled) return clone(existing);
+      return this.upsert(kind, workbenchItem(kind, { ...existing, enabled: r.enabled }, existing.serverId));
+    }
     if (op === 'templateRender') { const template = this.data.templates.find((t) => t.id === r.id); if (!template) throw new Error('Template not found'); return { command: template.command.replace(/\{\{([a-zA-Z_]\w*)\}\}/g, (_whole, key) => { if (!Object.hasOwn(r.parameters || {}, key)) throw new Error('Missing parameter: ' + key); return quote(text(r.parameters[key], 4096)); }) }; }
-    if (['watchDelete', 'ruleDelete', 'templateDelete'].includes(op)) { const kind = op === 'watchDelete' ? 'watches' : op === 'ruleDelete' ? 'rules' : 'templates'; const id = idOf(r.id); this.commitLists({ [kind]: this.data[kind].filter((t) => t.id !== id) }); this.resetProgress(kind, id); return true; }
+    if (['watchDelete', 'ruleDelete', 'templateDelete'].includes(op)) {
+      const kind = op === 'watchDelete' ? 'watches' : op === 'ruleDelete' ? 'rules' : 'templates';
+      const id = idOf(r.id), existing = this.data[kind].find((item) => item.id === id);
+      if (existing?.serverId && existing.serverId !== sid) throw new Error('Item belongs to another server');
+      this.commitLists({ [kind]: this.data[kind].filter((t) => t.id !== id) });
+      this.resetProgress(kind, id); return true;
+    }
     if (op === 'containers') return this.containers(sid, r.engine);
     if (op === 'containerLogs' || op === 'containerShell') { const engine = r.engine === 'podman' ? 'podman' : 'docker'; const id = String(r.containerId || ''); if (!/^[a-f0-9]{12,64}$/.test(id)) throw new Error('Invalid container ID'); if (op === 'containerShell') return { command: engine + ' exec -it ' + quote(id) + ' /bin/sh' }; return { text: await this.exec(sid, engine + ' logs --tail 300 --timestamps ' + quote(id) + ' 2>&1') }; }
     if (op === 'serviceTemplate') { const name = r.name === 'tensorboard' ? 'tensorboard' : r.name === 'web' ? 'web' : 'jupyter'; const remotePort = portOf(r.remotePort || (name === 'tensorboard' ? 6006 : 8888)); const localPort = portOf(r.localPort || remotePort); const command = name === 'jupyter' ? `jupyter lab --no-browser --ip=127.0.0.1 --port=${remotePort}` : name === 'tensorboard' ? `tensorboard --logdir=${quote(text(r.logDir || './runs'))} --host=127.0.0.1 --port=${remotePort}` : ''; return { name, serverId: sid, remoteHost: '127.0.0.1', remotePort, localPort, url: `http://127.0.0.1:${localPort}`, command }; }

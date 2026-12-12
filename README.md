@@ -4,10 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[Download](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md)
-
-![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-252525)
+[Download](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Issues](https://github.com/Moguifeng-9119/server-console/issues) · [Changelog](CHANGELOG.md) · [CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml)
 
 ![GPU resources across servers](assets/screenshots/workbench-light.png)
 
@@ -96,6 +93,6 @@ The validation ledger covers real SSH checks, packaged desktop tests and a ten-h
 
 The app and README are available in ten languages. Machine-assisted translations still need native-speaker review. Remote output keeps its original language. Screenshots and the demo use simulated data in the light theme.
 
-[Experiments](assets/screenshots/experiments.png) · [History](assets/screenshots/history.png) · [Settings](assets/screenshots/settings-en.png) · [All screenshots](assets/screenshots/)
+[Experiments](assets/screenshots/experiments.png) · [Experiment workspaces](assets/screenshots/workspace.png) · [Backup & migration](assets/screenshots/backup.png) · [History](assets/screenshots/history.png) · [Settings](assets/screenshots/settings-en.png) · [All screenshots](assets/screenshots/)
 
 [Localization](docs/LOCALIZATION.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

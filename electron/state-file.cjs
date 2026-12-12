@@ -71,8 +71,15 @@ function validWorkbench(data) {
 }
 
 function validProductivity(data) {
-  return object(data) && (data.workspaces === undefined || records(data.workspaces)) &&
-    (data.importResults === undefined || records(data.importResults)) && (data.notification === undefined ||
+  if (!object(data)) return false;
+  if (data.workspaces !== undefined && (!records(data.workspaces) || data.workspaces.length > 1000 ||
+      !unique(data.workspaces, 'id') || !data.workspaces.every((item) =>
+        fields(item, ['id', 'serverId', 'name', 'cwd']) && item.cwd.startsWith('/') &&
+        ['gpu', 'sessionName', 'logPath', 'taskId'].every((key) => item[key] == null || typeof item[key] === 'string') &&
+        ['remotePort', 'localPort'].every((key) => item[key] == null || Number.isInteger(item[key]) && item[key] > 0 && item[key] <= 65535)))) return false;
+  return (data.importResults === undefined || records(data.importResults) && data.importResults.every((record) =>
+    fields(record, ['operationId']) && ['committed', 'failed'].includes(record.status) &&
+    Number.isFinite(record.at) && (record.error == null || typeof record.error === 'string'))) && (data.notification === undefined ||
       object(data.notification) && (data.notification.url == null || typeof data.notification.url === 'string') &&
       (data.notification.types == null || strings(data.notification.types)));
 }

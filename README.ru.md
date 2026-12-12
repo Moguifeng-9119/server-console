@@ -4,10 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[Скачать](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Сообщить о проблеме](https://github.com/Moguifeng-9119/server-console/issues) · [История изменений](CHANGELOG.md)
-
-![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-252525)
+[Скачать](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Сообщить о проблеме](https://github.com/Moguifeng-9119/server-console/issues) · [История изменений](CHANGELOG.md) · [CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml)
 
 ![Ресурсы GPU на серверах](assets/screenshots/workbench-light.png)
 
@@ -96,6 +93,6 @@ npm run test:previews
 
 Приложение и README доступны на десяти языках. Машинный перевод требует проверки носителями. Вывод удалённых команд сохраняет исходный язык. На снимках экрана и в демонстрации показаны тестовые данные в светлой теме.
 
-[Эксперименты](assets/screenshots/experiments.png) · [История](assets/screenshots/history.png) · [Настройки](assets/screenshots/settings-en.png) · [Все снимки экрана](assets/screenshots/)
+[Эксперименты](assets/screenshots/experiments.png) · [Пространства экспериментов](assets/screenshots/workspace.png) · [Резервирование и перенос](assets/screenshots/backup.png) · [История](assets/screenshots/history.png) · [Настройки](assets/screenshots/settings-en.png) · [Все снимки экрана](assets/screenshots/)
 
 [Локализация](docs/LOCALIZATION.md) · [Участие в разработке](CONTRIBUTING.md) · [MIT](LICENSE)

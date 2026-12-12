@@ -4,17 +4,44 @@ const crypto = require('node:crypto');
 const credentials = require('./store.cjs');
 const { StateFile, validProductivity } = require('./state-file.cjs');
 const { ConfigurationTransaction } = require('./configuration-transaction.cjs');
+const { workbenchItem, mergeItems } = require('./workbench-items.cjs');
 
 const quote = (value) => "'" + String(value).replace(/'/g, "'\\''") + "'";
 const cleanText = (value, limit = 4096) => String(value ?? '').replace(/\0/g, '').slice(0, limit);
 const validId = (value) => { const id = String(value || ''); if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) throw new Error('Invalid item ID'); return id; };
 const jobId = (value) => { const id = String(value || ''); if (!/^\d{1,15}(?:_\d{1,10})?$/.test(id)) throw new Error('Invalid Slurm job ID'); return id; };
-const remotePath = (value) => { const result = cleanText(value, 4096); if (!result.startsWith('/') || /[\r\n]/.test(result)) throw new Error('An absolute remote path is required'); return result; };
+function remotePath(value) {
+  if (!require('./generated/schema.js').absoluteRemotePath.safeParse(value).success) throw new Error('An absolute remote path is required');
+  return value;
+}
+function workspaceRecord(value, now, imported = false) {
+  const result = require('./generated/schema.js').workspaceSchema.safeParse(value);
+  if (!result.success) {
+    const field = result.error.issues[0]?.path[0];
+    if (field === 'cwd' || field === 'logPath') throw new Error('An absolute remote path is required');
+    if (field === 'remotePort' || field === 'localPort') throw new Error('Invalid service port');
+    throw new Error('Invalid workspace ' + String(field || 'record'));
+  }
+  const { id, serverId, name, cwd, ...optional } = result.data;
+  if (imported && !id) throw new Error('Missing workspace ID');
+  return { id: id || crypto.randomUUID(), serverId, name, cwd, updatedAt: now,
+    ...Object.fromEntries(Object.entries(optional).filter(([, field]) => field !== '' && field !== undefined)) };
+}
+function backupList(value, key, limit = 1000) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > limit) throw new Error('Invalid backup collection: ' + key);
+  const ids = new Set();
+  for (const record of value) {
+    if (!record || typeof record.id !== 'string' || ids.has(record.id)) throw new Error('Invalid or duplicate ' + key + ' ID');
+    ids.add(validId(record.id));
+  }
+  return value;
+}
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 const { redact } = require('./redaction.cjs');
 
-const publicServer = (server) => Object.fromEntries(['id', 'name', 'host', 'port', 'username', 'authType', 'keyPath', 'sshAlias', 'group', 'tags', 'color', 'notes'].flatMap((key) => server[key] === undefined ? [] : [[key, redact(server[key], key)]]));
+const publicServer = (server) => Object.fromEntries(['id', 'name', 'host', 'port', 'username', 'authType', 'keyPath', 'sshAlias', 'group', 'tags', 'color', 'notes', 'proxyJump', 'compress'].flatMap((key) => server[key] === undefined ? [] : [[key, redact(server[key], key)]]));
 const { webhookUrl, sendWebhook } = require('./webhook.cjs');
 
 class ProductivityManager {
@@ -31,22 +58,36 @@ class ProductivityManager {
   init() {
     const saved = this.stateFile.load(validProductivity);
     if (saved) {
-      if (Array.isArray(saved.workspaces)) this.data.workspaces = saved.workspaces.slice(0, 1000);
+      if (Array.isArray(saved.workspaces)) this.data.workspaces = saved.workspaces;
       if (Array.isArray(saved.importResults)) this.data.importResults = saved.importResults.slice(0, 20);
       if (saved.notification && typeof saved.notification === 'object') {
         const { url, ...prefs } = saved.notification;
         const sealed = typeof url === 'string' ? url : '';
-        this.data.notification = { ...this.data.notification, ...prefs, url: credentials.decrypt(sealed) };
-        if (sealed && !this.data.notification.url) this.lockedEndpoint = sealed;
-        if (sealed && !sealed.startsWith('enc:')) this.persist();
+        let endpoint = '';
+        if (sealed) {
+          try { endpoint = webhookUrl(credentials.decrypt(sealed)).toString(); }
+          catch { this.lockedEndpoint = sealed.startsWith('enc:') ? sealed : ''; }
+        }
+        this.data.notification = { ...this.data.notification, ...prefs, url: endpoint };
+        if (!Array.isArray(prefs.types) && prefs.types !== undefined) this.data.notification.types = [];
+        if (sealed.startsWith('enc:') && endpoint) this.savedEndpoint = { sealed, url: endpoint };
+        if (sealed && !sealed.startsWith('enc:')) {
+          // A legacy hook is migrated once. A failed migration must not prevent startup.
+          try { this.persist(); }
+          catch { this.stateFile.warning = { file: path.basename(this.file), locked: true }; }
+        }
       }
     }
     return this;
   }
   persist(value = this.data) {
-    const notification = { ...value.notification, url: value.notification.url ?
-      credentials.encrypt(value.notification.url) : this.lockedEndpoint || '' };
+    const url = value.notification.url;
+    // An unrelated workspace edit must not erase a hook if the keychain is locked.
+    const sealed = url ? (this.savedEndpoint?.url === url ? this.savedEndpoint.sealed : credentials.encrypt(url)) : this.lockedEndpoint || '';
+    if (url && !sealed && (this.savedEndpoint || this.lockedEndpoint)) throw new Error('Unlock secure storage before replacing this webhook');
+    const notification = { ...value.notification, url: sealed };
     this.stateFile.write({ ...value, notification });
+    this.savedEndpoint = url && sealed ? { url, sealed } : undefined;
     if (value.notification.url) this.lockedEndpoint = '';
   }
   commit(value) { if (this.importing) throw new Error('Configuration import is in progress'); this.persist(value); this.data = value; }
@@ -60,15 +101,10 @@ class ProductivityManager {
     return result.stdout || '';
   }
   workspaceSave(value) {
-    const serverId = validId(value.serverId); if (!this.getServers().some((server) => server.id === serverId)) throw new Error('Unknown server');
-    const name = cleanText(value.name, 120).trim(); if (!name) throw new Error('Workspace name is required');
-    const cwd = remotePath(value.cwd || '/');
-    /** @type {any} */
-    const item = { id: value.id ? validId(value.id) : crypto.randomUUID(), serverId, name, cwd, updatedAt: this.now() };
-    for (const field of ['gpu', 'taskId', 'sessionName', 'logPath']) if (value[field]) item[field] = cleanText(value[field], field === 'logPath' ? 4096 : 200);
-    for (const field of ['remotePort', 'localPort']) if (value[field] !== undefined && value[field] !== '') { const port = Number(value[field]); if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid service port'); item[field] = port; }
-    if (item.logPath) item.logPath = remotePath(item.logPath);
+    const item = workspaceRecord(value, this.now());
+    if (!this.getServers().some((server) => server.id === item.serverId)) throw new Error('Unknown server');
     const workspaces = [...this.data.workspaces], index = workspaces.findIndex((workspace) => workspace.id === item.id);
+    if (index >= 0 && workspaces[index].serverId !== item.serverId) throw new Error('Workspace belongs to a different server');
     if (index < 0) { if (workspaces.length >= 1000) throw new Error('Workspace limit reached'); workspaces.push(item); } else workspaces[index] = item;
     this.commit({ ...this.data, workspaces }); return clone(item);
   }
@@ -138,50 +174,91 @@ class ProductivityManager {
     finally { this.dispatching.delete(key); }
   }
   backupExport() {
-    const supplied = this.exportState();
-    const state = Object.fromEntries(['rules', 'watches', 'templates', 'layouts', 'preferences'].flatMap((key) => supplied[key] === undefined ? [] : [[key, redact(supplied[key], key)]]));
-    return { format: 'serverconsole-config', version: 1, createdAt: this.now(), servers: this.getServers().map(publicServer), workspaces: redact(this.data.workspaces), state, credentialsIncluded: false, warning: 'Credentials are omitted. Review command templates and paths before sharing.' };
+    const supplied = this.exportState(), servers = this.getServers().map(publicServer);
+    const ids = new Set(servers.map((s) => s.id));
+    let omittedUnlinked = 0;
+    // Removing a server keeps its local history. Don't export dangling references
+    // that would prevent the rest of the backup from being restored.
+    const linked = (items) => items.filter((item) => {
+      if (!item.serverId || ids.has(item.serverId)) return true;
+      omittedUnlinked++;
+      return false;
+    });
+    const state = {};
+    for (const key of ['rules', 'watches', 'templates', 'layouts', 'preferences']) {
+      if (supplied[key] === undefined) continue;
+      state[key] = redact(['rules', 'watches', 'templates'].includes(key) ? linked(supplied[key]) : supplied[key], key);
+    }
+    const workspaces = redact(linked(this.data.workspaces));
+    return { format: 'serverconsole-config', version: 1, createdAt: this.now(), servers, workspaces, state, omittedUnlinked, credentialsIncluded: false, warning: 'Credentials are omitted. Review command templates and paths before sharing.' };
   }
   async backupImport(value, apply = false, operationId = String(crypto.randomUUID())) {
+    if (apply) {
+      validId(operationId);
+      const committed = this.data.importResults.find((item) => item.operationId === operationId && item.status === 'committed');
+      if (committed) return clone(committed);
+    }
     if (!value || value.format !== 'serverconsole-config' || value.version !== 1 || Buffer.byteLength(JSON.stringify(value)) > 4 * 1024 * 1024) throw new Error('Invalid configuration backup');
-    const servers = (Array.isArray(value.servers) ? value.servers : []).slice(0, 1000).map((server) => {
-      const clean = publicServer(server); validId(clean.id);
+    const servers = backupList(value.servers, 'servers').map((server) => {
+      const clean = publicServer(server);
       if (!clean.host || typeof clean.host !== 'string' || /[\s\0]/.test(clean.host) || clean.host.length > 253) throw new Error('Invalid backup host');
       if (clean.port !== undefined && (!Number.isInteger(clean.port) || clean.port < 1 || clean.port > 65535)) throw new Error('Invalid backup port');
+      if (['username', 'name', 'group', 'keyPath', 'sshAlias', 'color', 'proxyJump'].some((key) => clean[key] !== undefined &&
+          (typeof clean[key] !== 'string' || /[\r\n\0]/.test(clean[key]))) ||
+          clean.notes !== undefined && typeof clean.notes !== 'string' ||
+          clean.compress !== undefined && typeof clean.compress !== 'boolean' ||
+          clean.tags !== undefined && (!Array.isArray(clean.tags) || clean.tags.some((tag) => typeof tag !== 'string')) ||
+          clean.authType !== undefined && !['password', 'agent', 'key'].includes(clean.authType)) throw new Error('Invalid server configuration');
+      const existing = this.getServers().find((item) => item.id === clean.id);
+      if (existing && (existing.host !== clean.host || (existing.port || 22) !== (clean.port || 22) || existing.username !== clean.username ||
+          clean.proxyJump !== undefined && (existing.proxyJump || '') !== clean.proxyJump)) throw new Error('Backup endpoint differs from the existing server. Import into a separate configuration.');
       return clean;
     });
     const ids = new Set([...this.getServers().map((server) => server.id), ...servers.map((server) => server.id)]);
-    const workspaces = (Array.isArray(value.workspaces) ? value.workspaces : []).slice(0, 1000).map((workspace) => {
-      validId(workspace.id); validId(workspace.serverId); remotePath(workspace.cwd);
-      if (!ids.has(workspace.serverId) || !cleanText(workspace.name, 120).trim()) throw new Error('Invalid backup workspace');
-      const ports = {};
-      for (const key of ['remotePort', 'localPort']) if (workspace[key] !== undefined) { const port = Number(workspace[key]); if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid backup service port'); ports[key] = port; }
-      if (workspace.logPath) remotePath(workspace.logPath);
-      return { id: workspace.id, serverId: workspace.serverId, name: cleanText(workspace.name, 120), cwd: workspace.cwd, ...Object.fromEntries(['gpu', 'taskId', 'sessionName', 'logPath'].flatMap((key) => workspace[key] ? [[key, cleanText(workspace[key], 4096)]] : [])), ...ports, updatedAt: this.now() };
+    const workspaces = backupList(value.workspaces, 'workspaces').map((workspace) => {
+      const item = workspaceRecord(workspace, this.now(), true);
+      if (!ids.has(item.serverId)) throw new Error('Invalid backup workspace server');
+      return item;
     });
+    if (value.state !== undefined && (!value.state || typeof value.state !== 'object' || Array.isArray(value.state))) throw new Error('Invalid backup state');
     const supplied = value.state || {};
-    const state = Object.fromEntries(['rules', 'watches', 'templates', 'layouts', 'preferences'].flatMap((key) => supplied[key] === undefined ? [] : [[key, redact(supplied[key], key)]]));
+    const current = this.exportState();
+    const state = {};
     // Restoring settings never enables remote execution, schedules, or notifications.
-    for (const key of ['rules', 'watches', 'templates', 'tasks']) if (Array.isArray(state[key])) state[key] = state[key].map((item) => ({ ...item, enabled: false, schedule: undefined }));
+    for (const key of ['rules', 'watches', 'templates']) {
+      if (supplied[key] === undefined) continue;
+      const items = backupList(supplied[key], key, 500).map((record) => {
+        const sid = record.serverId ?? '';
+        if (sid !== '' && !ids.has(sid)) throw new Error('Unknown server in backup');
+        const item = workbenchItem(key, { ...record, enabled: false }, sid);
+        return redact(item);
+      });
+      state[key] = mergeItems(current[key] || [], items);
+    }
+    const merged = new Map(this.data.workspaces.map((workspace) => [workspace.id, workspace]));
+    for (const workspace of workspaces) {
+      const existing = merged.get(workspace.id);
+      if (existing && existing.serverId !== workspace.serverId) throw new Error('Workspace belongs to a different server');
+      merged.set(workspace.id, workspace);
+    }
+    if (merged.size > 1000) throw new Error('Workspace limit reached');
     const preview = { servers: servers.length, workspaces: workspaces.length, sections: Object.keys(state), credentialsIncluded: false, applied: false };
     if (!apply) return preview;
     this.stateFile.assertWritable();
-    validId(operationId);
-    const committed = this.data.importResults.find((item) => item.operationId === operationId && item.status === 'committed');
-    if (committed) return clone(committed);
     if (this.importing) throw new Error('Configuration import is in progress');
-    const merged = new Map(this.data.workspaces.map((workspace) => [workspace.id, workspace]));
-    for (const workspace of workspaces) merged.set(workspace.id, workspace);
-    if (merged.size > 1000) throw new Error('Workspace limit reached');
+    if (fs.existsSync(this.importTransaction.file)) throw new Error('An earlier configuration import requires recovery');
+    if (this.stateFile.warning?.backup) this.persist();
     const previous = this.backupExport(), recoveryFile = path.join(path.dirname(this.file), 'configuration-before-import.json');
     fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(recoveryFile, JSON.stringify(previous), { mode: 0o600 });
     this.importing = true;
     const result = { ...preview, operationId, status: 'committed', applied: true, recoveryAvailable: true, at: this.now() };
+    let begun = false;
     try {
       this.importTransaction.begin(operationId);
+      begun = true;
       const rollback = await this.importState({ ...state, servers });
       try {
-        const draft = { ...this.data, workspaces: [...merged.values()], importResults: [result, ...this.data.importResults].slice(0, 20) };
+        const draft = { ...this.data, workspaces: [...merged.values()], importResults: this.nextResults(result) };
         this.persist(draft); this.importTransaction.finish(); this.data = draft;
       } catch (error) {
         if (typeof rollback === 'function') {
@@ -190,18 +267,33 @@ class ProductivityManager {
         throw error;
       }
     } catch (error) {
-      try { this.importTransaction.recover(); } catch (recoveryError) { throw new AggregateError([error, recoveryError], 'Configuration import needs recovery before continuing'); }
+      if (begun) {
+        try { this.importTransaction.recover(); } catch (recoveryError) { throw new AggregateError([error, recoveryError], 'Configuration import needs recovery before continuing'); }
+      }
       throw error;
     } finally { this.importing = false; }
     try { this.onImport(clone(result)); } catch { /* A renderer notification cannot undo a committed import. */ }
     return result;
   }
+  nextResults(receipt) {
+    return [receipt, ...this.data.importResults.filter((record) => record.operationId !== receipt.operationId)].slice(0, 20);
+  }
   supports(operation) { return ['workspaceList', 'workspaceSave', 'workspaceDelete', 'diagnostics', 'diagnosticsExport', 'slurmJobs', 'slurmDetail', 'slurmLog', 'notificationGet', 'notificationSave', 'notificationTest', 'backupExport', 'backupImport', 'backupResults'].includes(operation); }
   async request(request) {
     switch (request.operation) {
       case 'workspaceList': return clone(this.data.workspaces.filter((item) => !request.serverId || item.serverId === request.serverId));
-      case 'workspaceSave': return this.workspaceSave(request.workspace || request.value || request);
-      case 'workspaceDelete': { const id = validId(request.id); this.commit({ ...this.data, workspaces: this.data.workspaces.filter((item) => item.id !== id) }); return true; }
+      case 'workspaceSave': {
+        const value = request.workspace || request.value || request;
+        if (request.serverId && value.serverId !== request.serverId) throw new Error('Workspace belongs to a different server');
+        return this.workspaceSave(value);
+      }
+      case 'workspaceDelete': {
+        const id = validId(request.id);
+        const existing = this.data.workspaces.find((item) => item.id === id);
+        if (existing && request.serverId && request.serverId !== existing.serverId) throw new Error('Workspace belongs to a different server');
+        this.commit({ ...this.data, workspaces: this.data.workspaces.filter((item) => item.id !== id) });
+        return true;
+      }
       case 'diagnostics': return this.diagnostics(request.serverId);
       case 'diagnosticsExport': return { version: 1, at: this.now(), report: redact(await this.diagnostics(request.serverId)), application: 'ServerConsole', credentialsIncluded: false };
       case 'slurmJobs': return this.slurmJobs(request.serverId);
@@ -216,9 +308,9 @@ class ProductivityManager {
         const operationId = request.operationId ? validId(request.operationId) : crypto.randomUUID();
         try { return await this.backupImport(request.backup || request.value, request.apply === true, operationId); }
         catch (error) {
-          if (request.apply === true && !this.importing) {
+          if (request.apply === true && !this.importing && !fs.existsSync(this.importTransaction.file)) {
             const result = { operationId, status: 'failed', applied: false, error: redact(cleanText(error.message, 1000)), at: this.now() };
-            try { this.commit({ ...this.data, importResults: [result, ...this.data.importResults].slice(0, 20) }); } catch { /* Disk failure remains an error; never change it into success. */ }
+            try { this.commit({ ...this.data, importResults: this.nextResults(result) }); } catch { /* Disk failure remains an error; never change it into success. */ }
             try { this.onImport(result); } catch { /* Keep the original error. */ }
           }
           throw error;

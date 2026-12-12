@@ -10,6 +10,10 @@
 - Apply directory exclusions to watched and scanned changes. Reject excessive patterns explicitly and bound wildcard matching.
 - Resize terminal splits with the mouse or keyboard. Remember each server's row and column proportions and keep both sessions visible while focus changes.
 - Keep controls stationary on hover. Make saved appearance settings, monitoring thresholds and panel sizes portable in configuration backups.
+- Add a resizable workspace editor with remote home detection and field-level validation. Preserve manual paths when the server responds late.
+- Show backup counts before import. Reconcile committed presentation changes before the first render, and reuse the same operation ID on retry.
+- Validate the full recovery journal before restoring files. Protect stored credentials during key store outages and reject imports that repoint an existing connection.
+- Configure GPU reminders, quiet hours and recovery thresholds. Keep the duration tied to one GPU, including when the order of incoming samples changes.
 - Use the temperature limit for heat warnings and exclude expired process owners from cards and search. Update common actions and warnings in all ten languages.
 - Regenerate the light screenshots and walkthrough from the new interface.
 

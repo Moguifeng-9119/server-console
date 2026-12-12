@@ -1,5 +1,5 @@
 // 主进程：SSH 采集、凭据存储、系统通知都跑在这里（renderer 只负责展示）
-const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, shell, Notification } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, shell, dialog, Notification } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const ipc = require('./ipc.cjs');
@@ -318,6 +318,24 @@ function createTray() {
   });
 }
 
+async function showStartupError(error) {
+  const recovery = error?.code === 'CONFIG_RECOVERY_FAILED';
+  logCrash('startup', recovery ? 'Configuration import recovery failed' : 'Local initialization failed');
+  const folder = app.getPath('userData');
+  try {
+    const { response } = await dialog.showMessageBox({
+      type: 'error', title: 'ServerConsole', message: lang.t('cfgBanner.startupFailed'),
+      detail: recovery ? 'configuration-import-journal.json\n' + folder : folder,
+      buttons: [lang.t('cfgBanner.open'), lang.t('trayQuit')], defaultId: 0, cancelId: 1, noLink: true,
+    });
+    if (response === 0) await shell.openPath(folder);
+  } catch {
+    logCrash('startup', 'Could not display the data folder');
+  } finally {
+    app.quit();
+  }
+}
+
 // 单实例锁：双开会互相覆盖 servers.json，第二个实例直接退出并唤起已有窗口
 if (process.env.SC_USER_DATA) app.setPath('userData', process.env.SC_USER_DATA); // Isolate test data and instance lock together.
 const gotLock = app.requestSingleInstanceLock();
@@ -332,9 +350,10 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     loadAppSettings();
-    ipc.init();
+    try { await ipc.init(); }
+    catch (error) { return showStartupError(error); }
     setupAutoUpdate();
     if (statusPage.enabled) applyStatusPage(true).catch((e) => logCrash('statuspage-start', String(e)));
     let historyClosed = false;
@@ -354,6 +373,9 @@ if (!gotLock) {
       });
     });
     createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
     try {
       createTray();
     } catch (e) {
@@ -365,7 +387,4 @@ if (!gotLock) {
     if (process.platform !== 'darwin') app.quit();
   });
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
 }

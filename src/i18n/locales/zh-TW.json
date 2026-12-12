@@ -528,7 +528,9 @@
     "removedTip": "不會自動刪除程式裡的伺服器",
     "locked": "無法讀取，已暫停寫入。請檢查檔案後重新啟動。",
     "original": "記錄損毀，未載入。原始內容已儲存為 {{backup}}。",
-    "open": "開啟資料夾"
+    "open": "開啟資料夾",
+    "keychainLocked": "無法讀取儲存的認證資料，伺服器設定已暫停寫入。請解鎖系統鑰匙圈並重新啟動應用程式。",
+    "startupFailed": "無法載入本機設定。請檢查資料目錄中的檔案和讀寫權限，然後重新啟動。"
   },
   "relay": {
     "title": "伺服器互傳（左側勾選內容，右側選擇落到哪個目錄）",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "部分監控資料無法使用",
     "gpuProcessesUnavailable": "GPU 程序資訊無法使用",
     "logPendingPreview": "未處理日誌預覽",
-    "editLog": "編輯監視器"
+    "editLog": "編輯監視器",
+    "backupRestoreFailed": "暫時無法還原上次匯入的介面設定。請檢查可用空間並重新啟動，匯入記錄已保留。",
+    "workspaceHomeMissing": "無法讀取遠端家目錄，請手動輸入絕對路徑。",
+    "workspacePathInvalid": "請輸入以 / 開頭的絕對路徑，最多 4096 個字元。",
+    "workspaceOptional": "任務與服務（選填）",
+    "workspaceDiscard": "捨棄未儲存的工作區設定嗎？",
+    "workspaceEdit": "編輯工作區",
+    "workspaceRemove": "移除工作區「{{name}}」嗎？遠端檔案與任務會保留。",
+    "workspaceNameHint": "請輸入 1 到 120 個字元的名稱。",
+    "backupPreferences": "介面偏好",
+    "backupInvalid": "無法讀取備份，請選擇有效的 ServerConsole 備份。",
+    "backupUnconfirmed": "尚未收到匯入確認，已保留偏好設定，重試時會核對匯入記錄。",
+    "backupReview": "相同 ID 的項目會更新，其餘項目保留。匯入的提醒與規則預設停用，命令不會自動執行。",
+    "condition": "觸發條件",
+    "ruleRecoveryHint": "上限警示的恢復值應不高於觸發值，下限警示則相反。",
+    "quietPair": "請同時填寫靜音時段的開始與結束時間。",
+    "offlineRuleHint": "SSH 連線中斷達設定時長後提醒，重新連上後解除。",
+    "backupSkipped": "備份已建立。已移除伺服器的 {{n}} 筆記錄僅保留在本機。",
+    "backupExported": "備份已建立。",
+    "syncTab": "儲存即上傳"
   },
   "filePreview": {
     "imageTitle": "圖片預覽",

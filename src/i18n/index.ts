@@ -1,5 +1,6 @@
 import i18n from 'i18next';
 import { api } from '../api';
+import { readPreference, savePreference } from '../telemetry/preferences';
 import { initReactI18next } from 'react-i18next';
 import en from './locales/en.json';
 import type { BackendModule, ResourceKey } from 'i18next';
@@ -39,11 +40,7 @@ export function detectLanguage(): string {
 }
 
 export function saveLanguage(code: string) {
-  try {
-    localStorage.setItem(LS_KEY, code);
-  } catch {
-    /* noop */
-  }
+  if (readPreference(LS_KEY) !== code) savePreference(LS_KEY, code);
   document.documentElement.lang = code;
   // 主进程通知也需要语言
   void api?.setAppLanguage(code).catch((error) => console.error('Language persistence failed', error));
@@ -76,10 +73,10 @@ export async function changeLanguage(code: string) {
   await i18n.changeLanguage(code);
 }
 
-async function initialize() {
+export async function initializeLanguage() {
   let lng = detectLanguage();
   try {
-    const saved = localStorage.getItem(LS_KEY);
+    const saved = readPreference(LS_KEY);
     const settings = await api?.getAppSettings();
     if (!LANGUAGES.some((language) => language.code === saved) && settings?.language && LANGUAGES.some((language) => language.code === settings.language)) lng = settings.language;
   } catch (error) { console.error('Language settings unavailable', error); }
@@ -102,6 +99,4 @@ async function initialize() {
   else document.documentElement.lang = i18n.language;
   i18n.on('languageChanged', saveLanguage);
 }
-export const ready = initialize();
-
 export default i18n;

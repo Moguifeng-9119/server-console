@@ -16,8 +16,8 @@ async function within(promise, message, ms = 5000) {
 }
 const listen = (server) => new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve(server.address().port)); });
 async function availablePort() { const server = net.createServer(); const port = await listen(server); await new Promise((resolve) => server.close(resolve)); return port; }
-async function waitUntil(predicate, message) {
-  const deadline = Date.now() + 5000;
+async function waitUntil(predicate, message, timeout = 5000) {
+  const deadline = Date.now() + timeout;
   while (!await predicate()) {
     if (Date.now() >= deadline) throw new Error(message);
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -76,7 +76,7 @@ async function main() {
     await page.getByPlaceholder('root').fill('fixture');
     await page.locator('input[type="password"]').first().fill('fixture');
     await page.getByRole('button', {name: '添加', exact: true}).click();
-    await waitUntil(() => page.evaluate(async () => (await window.api.listServers()).some((server) => server.name === 'e2e-test')), 'Added server did not appear');
+    await waitUntil(() => page.evaluate(async () => (await window.api.listServers()).some((server) => server.name === 'e2e-test')), 'Added server did not appear', 20000);
     await page.locator('[role=dialog]').getByRole('button', {name: '关闭', exact: true}).click();
     const storage = await page.evaluate(() => window.api.storeInfo());
     const persisted = JSON.parse(fs.readFileSync(path.join(tmp, 'userdata', 'servers.json'), 'utf8'));

@@ -26,6 +26,18 @@ afterEach(() => {
 });
 
 describe('desktop state recovery', () => {
+  it('keeps exact originals for malformed workspace data and invalid import receipts', () => {
+    const valid = { id: 'demo', name: 'Lab', serverId: 'a', cwd: '/home/demo' };
+    for (const invalid of [{ workspaces: [valid, valid] }, { workspaces: [{ ...valid, name: {} }] },
+      { workspaces: [{ ...valid, logPath: [] }] }, { workspaces: [{ ...valid, remotePort: 'invalid' }] },
+      { importResults: [{ operationId: 'bad', status: 'failed', at: 10, error: {} }] }]) {
+      const raw = JSON.stringify({ version: 1, ...invalid });
+      fs.writeFileSync(file('productivity.json'), raw);
+      const productivity = new ProductivityManager({ directory, getServers, getConnection }).init();
+      expect(productivity.data.workspaces).toEqual([]);
+      expect(fs.readFileSync(file(productivity.stateFile.warning.backup), 'utf8')).toBe(raw);
+    }
+  });
   it('isolates exact invalid bytes and never returns commands or credentials in a warning', async () => {
     const original = Buffer.concat([Buffer.from('{"tasks":[{"command":"private-fixture'), Buffer.from([255])]);
     fs.writeFileSync(file('workbench.json'), original);

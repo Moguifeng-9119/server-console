@@ -86,6 +86,7 @@ class AlertEndpoint {
     if (!fs.existsSync(this.file)) return;
     try {
       const stored = JSON.parse(fs.readFileSync(this.file, 'utf8')).url || '';
+      this.sealed = typeof stored === 'string' && stored.startsWith('enc:') ? stored : '';
       const url = credentials.decrypt(stored);
       if (stored && !url) this.locked = true;
       else if (url && !stored.startsWith('enc:')) this.save(url);
@@ -94,10 +95,12 @@ class AlertEndpoint {
   }
   save(value) {
     const url = value ? webhookUrl(value).toString() : '';
+    const sealed = url && this.sealed && this.url === url ? this.sealed : this.credentials.encrypt(url);
+    if (url && !sealed && this.sealed) throw new Error('Unlock secure storage before replacing this webhook');
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file + '.tmp', JSON.stringify({ url: this.credentials.encrypt(url) }), { mode: 0o600 });
+    fs.writeFileSync(this.file + '.tmp', JSON.stringify({ url: sealed }), { mode: 0o600 });
     fs.renameSync(this.file + '.tmp', this.file);
-    this.url = url; this.locked = false;
+    this.url = url; this.sealed = sealed; this.locked = false;
     return true;
   }
   settings() { return { enabled: !!this.url, url: this.url, adapter: 'auto', types: ['desktop-alert'], cooldownMs: 10000 }; }

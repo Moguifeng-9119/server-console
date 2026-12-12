@@ -237,9 +237,10 @@ function registerIpc() {
 
   ipcMain.handle('servers:list', () => servers.map(store.publicView));
 
-  ipcMain.handle('servers:add', (_e, cfg) => {
+  ipcMain.handle('servers:add', async (_e, cfg) => {
     try {
       const v = validateServerCfg(cfg);
+      if (v.password || v.passphrase) await store.beforeEncrypt();
       const full = { ...cfg, ...v, id: `srv_${nodeCrypto.randomUUID()}` };
       persist([...servers, full]);
       return { ok: true, server: store.publicView(full) };
@@ -255,8 +256,9 @@ function registerIpc() {
   const resetConnection = (id) => {
     closeServerTerminals(id); clearTelemetry(id); pool.remove(id);
   };
-  ipcMain.handle('servers:update', (_e, cfg) => {
+  ipcMain.handle('servers:update', async (_e, cfg) => {
     try {
+      if (cfg.password || cfg.passphrase) await store.beforeEncrypt();
       const previous = getCfg(cfg.id);
       const updated = prepareServer(previous, cfg);
       const changed = !sameConnection(previous, updated);
@@ -560,7 +562,8 @@ function registerIpc() {
   thresholdNotifications = new NotificationService({ store: historyStore, settings: () => alertEndpoint.settings(), channel: 'alerts', onError: historyError });
   thresholdNotifications.start();
   ipcMain.handle('webhook:get', () => alertEndpoint.info());
-  ipcMain.handle('webhook:set', (_e, o) => {
+  ipcMain.handle('webhook:set', async (_e, o) => {
+    if (o?.url) await store.beforeEncrypt();
     alertEndpoint.save(String(o?.url || '')); thresholdNotifications.wake(); return true;
   });
   ipcMain.handle('webhook:send', wrap(async (payload) => {
@@ -708,6 +711,7 @@ function registerIpc() {
     const plain = Buffer.concat([decipher.update(buf.subarray(0, buf.length - 16)), decipher.final()]).toString('utf8');
     const imported = JSON.parse(plain);
     if (!Array.isArray(imported)) throw new Error('Invalid server configuration list');
+    if (imported.some((s) => s?.password || s?.passphrase)) await store.beforeEncrypt();
     const next = [...servers];
     let count = 0;
     for (const s of imported) {
@@ -800,45 +804,43 @@ function registerIpc() {
     directory: app.getPath('userData'), getServers: () => servers, getConnection: getConn,
     onImport: (result) => broadcast('configuration:import-result', result),
     exportState: () => ({ rules: workbench.data.rules, watches: workbench.data.watches, templates: workbench.data.templates }),
-    importState: async (state) => {
+    importState: async ({ servers: importedServers, ...prepared }) => {
       workbench.stateFile.assertWritable();
-      const next = servers.map((server) => ({ ...server }));
-      for (const imported of state.servers || []) {
-        const existing = next.find((item) => item.id === imported.id);
-        if (existing && (existing.host !== imported.host || (existing.port || 22) !== (imported.port || 22) || existing.username !== imported.username)) throw new Error('Backup endpoint differs from the existing server. Import into a separate configuration.');
+      const next = [...servers], metadataChanges = [];
+      for (const imported of importedServers) {
+        const index = next.findIndex((item) => item.id === imported.id);
+        const existing = next[index];
         const value = { ...imported, username: imported.username || 'root', authType: imported.authType === 'agent' ? 'agent' : imported.authType === 'key' && imported.keyPath ? 'key' : 'password' };
         const normalized = prepareServer(existing, value);
         if (existing) {
           // Configuration backups omit credentials. Never switch a saved authentication method on restore.
-          for (const field of ['name', 'group', 'tags', 'color', 'notes', 'sshAlias']) if (value[field] !== undefined) existing[field] = normalized[field];
+          const changed = { ...existing };
+          for (const field of ['name', 'group', 'tags', 'color', 'notes', 'sshAlias']) if (value[field] !== undefined) changed[field] = normalized[field];
+          next[index] = changed;
+          metadataChanges.push({ index, existing, changed, before: { ...existing } });
         } else next.push(normalized);
-      }
-      const prepared = {};
-      for (const kind of ['rules', 'watches', 'templates']) {
-        if (state[kind] === undefined) continue;
-        if (!Array.isArray(state[kind]) || state[kind].length > 500) throw new Error('Invalid backup collection: ' + kind);
-        const merged = new Map(workbench.data[kind].map((item) => [item.id, item]));
-        for (const item of state[kind]) {
-          if (!item || !/^[a-zA-Z0-9_-]{1,100}$/.test(item.id) || item.serverId && !next.some((server) => server.id === item.serverId)) throw new Error('Invalid backup item');
-          if (kind === 'templates' && (typeof item.command !== 'string' || item.command.length > 65536)) throw new Error('Invalid command template');
-          if (kind === 'rules' && (!['gpuUtil', 'temperature', 'memoryPercent', 'cpuUsage', 'offline', 'occupiedIdle'].includes(item.metric) || !Number.isFinite(item.threshold) || !Number.isFinite(item.recovery))) throw new Error('Invalid alert rule');
-          if (kind === 'watches' && (!Number.isFinite(item.minFreeGiB) || !Number.isFinite(item.durationSeconds))) throw new Error('Invalid GPU reminder');
-          merged.set(item.id, item);
-        }
-        if (merged.size > 500) throw new Error('Backup item limit exceeded');
-        prepared[kind] = [...merged.values()];
       }
       const previousServers = servers, previousData = workbench.data;
       let serversWritten = false, workbenchWritten = false;
       const rollback = async () => {
         const errors = [];
-        if (serversWritten) { try { persist(previousServers); } catch (error) { errors.push(error); } }
+        if (serversWritten) {
+          for (const { existing, before } of metadataChanges) {
+            for (const key of Object.keys(existing)) if (!Object.hasOwn(before, key)) delete existing[key];
+            Object.assign(existing, before);
+          }
+          servers = previousServers;
+          try { persist(previousServers); } catch (error) { errors.push(error); }
+        }
         workbench.data = previousData;
         if (workbenchWritten) { try { workbench.persist(); } catch (error) { errors.push(error); } }
         if (errors.length) throw new AggregateError(errors, 'Backup rollback failed; restore the saved configuration before continuing.');
       };
       try {
-        persist(next); serversWritten = true;
+        store.save(next); serversWritten = true;
+        // Retain each live connection's config object across display-only changes.
+        for (const { index, existing, changed } of metadataChanges) next[index] = Object.assign(existing, changed);
+        servers = next;
         workbench.data = { ...previousData, ...prepared }; workbench.persist(); workbenchWritten = true;
         return rollback;
       } catch (error) {
@@ -855,7 +857,8 @@ function registerIpc() {
       .map((service) => service.stateFile.warning).filter(Boolean);
     if (snippetsFile.warning) warnings.push(snippetsFile.warning);
     if (transfers.staging.journal.loadError) warnings.push({ file: 'transfers.json.staging.json', locked: true });
-    if (store.info().migrationError) warnings.push({ file: 'servers.json', locked: true });
+    const storage = store.info();
+    if (storage.migrationError) warnings.push({ file: 'servers.json', locked: true, keychainLocked: storage.keychainLocked });
     return warnings;
   });
   ipcMain.handle('state:folder', wrap(async () => {
@@ -884,6 +887,7 @@ function registerIpc() {
       return service.retry(req.id, req.confirm === true);
     }
     if (req?.operation === 'notificationSave') {
+      if ((req.settings || req.value || req).url) await store.beforeEncrypt();
       const result = await productivity.request(req);
       notifications.wake(); return result;
     }
@@ -1105,14 +1109,20 @@ function handleInteractive({ name, prompts }) {
   });
 }
 
-function init() {
+async function init() {
   const userData = app.getPath('userData');
-  new (require('./configuration-transaction.cjs').ConfigurationTransaction)(userData).recover();
+  try { new (require('./configuration-transaction.cjs').ConfigurationTransaction)(userData).recover(); }
+  catch { throw Object.assign(new Error('Configuration import recovery failed'), { code: 'CONFIG_RECOVERY_FAILED' }); }
+  const profile = require('./profile-key.cjs').profileKey(userData);
+  if (profile.needsMigration() && safeStorage.isEncryptionAvailable()) {
+    // The synchronous migration paths keep originals read-only on timeout.
+    try { await profile.wait(); } catch { logError('profile', 'Waiting for a persisted encryption key timed out'); }
+  }
   historyStore = new HistoryStore(userData, historyError);
   historyWriter = new HistoryWriter({ store: historyStore, onError: historyError });
   historyTimer = setInterval(() => { enqueueHistory(aggregator.flush(Date.now() - 1000)); }, 1000);
   historyTimer.unref?.();
-  store.init({ dataDir: userData, safeStorage });
+  store.init({ dataDir: userData, safeStorage, profile });
   audit.init(userData);
   hostkeys.init(userData);
   setHostKeyChecker(hostkeys.makeVerifier()); // 所有出站 SSH 连接启用 TOFU 指纹校验

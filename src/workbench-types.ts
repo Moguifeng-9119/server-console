@@ -7,7 +7,7 @@ export interface TaskSchedule {
   lastStartAt?: number;
 }
 export interface WorkspaceTask { id: string; serverId: string; name: string; cwd: string; command: string; gpu?: string; status: string; remoteId?: string; sessionName?: string; exitCode?: number; startedAt?: number; finishedAt?: number; ownedLog?: string; schedule?: TaskSchedule; workspaceId?: string; error?: string; stateError?: string; runError?: string; logError?: string; preparing?: boolean; recoveryError?: string }
-export interface GpuWatch { id: string; serverId: string; model: string; minFreeGiB: number; durationSeconds: number; enabled: boolean }
+export interface GpuWatch { id: string; firedAt?: number; serverId: string; model: string; minFreeGiB: number; durationSeconds: number; enabled: boolean }
 export interface WorkbenchEvent { id: string; serverId: string; type: string; title: string; body?: string; at: number }
 export interface AlertRule { id: string; serverId: string; name: string; metric: string; direction: string; threshold: number; recovery: number; durationSeconds: number; cooldownSeconds: number; quietStart?: string; quietEnd?: string; enabled: boolean }
 export interface ServiceTemplate { name: string; serverId: string; remoteHost: string; remotePort: number; localPort: number; url: string; command: string }

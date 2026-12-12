@@ -156,6 +156,17 @@ describe('durable notification outbox', () => {
     expect(manager.notificationGet()).toMatchObject({ enabled: true, sessionOnly: true });
     expect(new ProductivityManager({ directory }).init().notificationGet().enabled).toBe(false);
   });
+  it('retains an encrypted alert endpoint if the OS key store goes offline', () => {
+    const directory = temporary(), file = path.join(directory, 'webhook.json');
+    const secrets = { encrypt: () => '', decrypt: () => options().url, encryptionAvailable: () => false };
+    fs.writeFileSync(file, JSON.stringify({ url: 'enc:opaque' }));
+    const endpoint = new AlertEndpoint(directory, secrets);
+    endpoint.save(options().url);
+    expect(() => endpoint.save('https://new.example/hook')).toThrow(/Unlock/);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).url).toBe('enc:opaque');
+    endpoint.save('');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).url).toBe('');
+  });
   it('validates Feishu and bot application acknowledgements and transport statuses', () => {
     const payload = { event: { title: 'Training', body: 'Complete' } };
     expect(formatPayload(webhookUrl('https://open.feishu.cn/bot'), payload)).toEqual({ msg_type: 'text', content: { text: 'Training\nComplete' } });

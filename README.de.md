@@ -4,10 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[Download](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Probleme melden](https://github.com/Moguifeng-9119/server-console/issues) · [Änderungsprotokoll](CHANGELOG.md)
-
-![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-252525)
+[Download](https://github.com/Moguifeng-9119/server-console/releases/latest) · [Probleme melden](https://github.com/Moguifeng-9119/server-console/issues) · [Änderungsprotokoll](CHANGELOG.md) · [CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml)
 
 ![GPU-Ressourcen mehrerer Server](assets/screenshots/workbench-light.png)
 
@@ -96,6 +93,6 @@ Das Prüfprotokoll dokumentiert reale SSH-Tests, Desktop-Pakete und eine Simulat
 
 App und README sind in zehn Sprachen verfügbar. Maschinell unterstützte Übersetzungen benötigen noch eine muttersprachliche Prüfung. Remote-Ausgaben behalten ihre Originalsprache. Bildschirmfotos und Demo zeigen simulierte Daten im hellen Design.
 
-[Experimente](assets/screenshots/experiments.png) · [Verlauf](assets/screenshots/history.png) · [Einstellungen](assets/screenshots/settings-en.png) · [Alle Bildschirmfotos](assets/screenshots/)
+[Experimente](assets/screenshots/experiments.png) · [Experiment-Arbeitsbereiche](assets/screenshots/workspace.png) · [Sicherung und Migration](assets/screenshots/backup.png) · [Verlauf](assets/screenshots/history.png) · [Einstellungen](assets/screenshots/settings-en.png) · [Alle Bildschirmfotos](assets/screenshots/)
 
 [Lokalisierung](docs/LOCALIZATION.md) · [Mitwirken](CONTRIBUTING.md) · [MIT](LICENSE)

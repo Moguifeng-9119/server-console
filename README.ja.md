@@ -4,10 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
-[ダウンロード](https://github.com/Moguifeng-9119/server-console/releases/latest) · [問題を報告](https://github.com/Moguifeng-9119/server-console/issues) · [変更履歴](CHANGELOG.md)
-
-![CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml/badge.svg)
-![MIT](https://img.shields.io/badge/license-MIT-252525)
+[ダウンロード](https://github.com/Moguifeng-9119/server-console/releases/latest) · [問題を報告](https://github.com/Moguifeng-9119/server-console/issues) · [変更履歴](CHANGELOG.md) · [CI](https://github.com/Moguifeng-9119/server-console/actions/workflows/ci.yml)
 
 ![複数サーバーの GPU リソース一覧](assets/screenshots/workbench-light.png)
 
@@ -96,6 +93,6 @@ npm run test:previews
 
 アプリと README は 10 言語に対応しています。機械翻訳の内容は母語話者による確認が必要です。リモートの出力は原文のままです。画面とデモはライトテーマで模擬データを表示しています。
 
-[実験](assets/screenshots/experiments.png) · [監視履歴](assets/screenshots/history.png) · [設定](assets/screenshots/settings-en.png) · [すべての画面](assets/screenshots/)
+[実験](assets/screenshots/experiments.png) · [実験ワークスペース](assets/screenshots/workspace.png) · [バックアップと移行](assets/screenshots/backup.png) · [監視履歴](assets/screenshots/history.png) · [設定](assets/screenshots/settings-en.png) · [すべての画面](assets/screenshots/)
 
 [言語対応](docs/LOCALIZATION.md) · [貢献ガイド](CONTRIBUTING.md) · [MIT](LICENSE)

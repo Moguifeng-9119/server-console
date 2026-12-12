@@ -72,7 +72,7 @@ async function main() {
     report.packagedVersion = await application.evaluate(({ app }) => app.getVersion());
     await check('current package version and source identity', async () => {
       assert.equal(report.packagedVersion, report.sourceVersion);
-      const names = ['electron/ipc.cjs', 'electron/preload.cjs', 'electron/main.cjs', 'electron/workbench.cjs', 'electron/state-file.cjs', 'electron/productivity.cjs', 'electron/text-editor.cjs', 'electron/text-reader.cjs', 'electron/task-queue.cjs', 'electron/slurm.cjs', 'electron/history-db.cjs', 'electron/history-worker.cjs', 'electron/devsync.cjs', 'electron/ssh.cjs', 'electron/log-parser-worker.cjs', 'electron/configuration-transaction.cjs', 'electron/monitoring/scheduler.cjs', 'electron/research-db.cjs', 'electron/reproducibility.cjs', 'electron/mlflow.cjs', 'electron/ssh-http.cjs', 'electron/monitoring/gpu-processes.cjs', 'electron/sqlite-migration.cjs', 'electron/monitoring/sources.cjs', 'electron/monitoring/collector-protocol.cjs', 'electron/notification-db.cjs', 'electron/notification-service.cjs', 'electron/webhook.cjs', 'electron/generated/schema.js', 'electron/generated/training-parser.js'];
+      const names = ['electron/ipc.cjs', 'electron/store.cjs', 'electron/profile-key.cjs', 'electron/workbench-items.cjs', 'electron/preload.cjs', 'electron/main.cjs', 'electron/workbench.cjs', 'electron/state-file.cjs', 'electron/productivity.cjs', 'electron/text-editor.cjs', 'electron/text-reader.cjs', 'electron/task-queue.cjs', 'electron/slurm.cjs', 'electron/history-db.cjs', 'electron/history-worker.cjs', 'electron/devsync.cjs', 'electron/ssh.cjs', 'electron/log-parser-worker.cjs', 'electron/configuration-transaction.cjs', 'electron/monitoring/scheduler.cjs', 'electron/research-db.cjs', 'electron/reproducibility.cjs', 'electron/mlflow.cjs', 'electron/ssh-http.cjs', 'electron/monitoring/gpu-processes.cjs', 'electron/sqlite-migration.cjs', 'electron/monitoring/sources.cjs', 'electron/monitoring/collector-protocol.cjs', 'electron/notification-db.cjs', 'electron/notification-service.cjs', 'electron/webhook.cjs', 'electron/generated/schema.js', 'electron/generated/training-parser.js'];
       const expected = names.map((file) => ({ file, hash: crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex') }));
       const mismatches = await application.evaluate(({ app }, files) => {
         const fs = process.getBuiltinModule('node:fs'), path = process.getBuiltinModule('node:path'), crypto = process.getBuiltinModule('node:crypto');
@@ -98,6 +98,14 @@ async function main() {
     });
     const added = await page.evaluate((port) => window.api.addServer({ name: 'packaged-v18-fixture', host: '127.0.0.1', port, username: 'fixture', authType: 'password', password: 'fixture' }), sshd.address().port);
     assert(added.ok, added.error); serverId = added.server.id;
+    const storage = await page.evaluate(() => window.api.storeInfo());
+    await check('first secret is acknowledged only after durable profile initialization', async () => {
+      if (process.platform === 'win32' && storage.encryptionAvailable) {
+        assert(JSON.parse(fs.readFileSync(path.join(userData, 'Local State'), 'utf8')).os_crypt?.encrypted_key,
+          'Windows profile key was missing when the first password save returned');
+      }
+      return { storage: storage.mode, profileChecked: process.platform === 'win32' && storage.encryptionAvailable };
+    });
     await page.evaluate((id) => { window.__scAcceptanceSnapshots = []; window.api.onSnapshot((snapshot) => { if (snapshot.id === id) window.__scAcceptanceSnapshots.push(snapshot); }); }, serverId);
     await check('200ms configuration accepted through real IPC', async () => {
       assert.equal(await page.evaluate(() => window.api.setInterval(200)), 200);
@@ -243,13 +251,23 @@ async function main() {
       const exported = await page.evaluate(() => window.api.workbenchRequest({ operation: 'backupExport' })); assert(exported.ok, exported.error); assert.equal(exported.data.credentialsIncluded, false);
       assert.equal(/"password"\s*:/.test(JSON.stringify(exported.data)), false);
       const backup = exported.data; backup.workspaces = [{ id: 'native-imported-workspace', serverId, name: 'Imported', cwd: '/imported' }];
+      backup.state.rules = [{ id: 'fixture-offline', serverId, name: 'Offline', metric: 'offline', threshold: 85, recovery: 80, enabled: true }];
+      backup.state.watches = [{ id: 'fixture-memory', serverId, minFreeGiB: 120, durationSeconds: 30, enabled: true }];
+      const changed = structuredClone(backup); changed.servers[0].host = 'changed.example';
+      const rejected = await page.evaluate((value) => window.api.workbenchRequest({ operation: 'backupImport', backup: value, apply: false }), changed);
+      assert.equal(rejected.ok, false, 'Cannot switch the endpoint of an existing host');
       const preview = await page.evaluate((value) => window.api.workbenchRequest({ operation: 'backupImport', backup: value, apply: false }), backup); assert(preview.ok, preview.error); assert.equal(preview.data.applied, false);
       let listed = await page.evaluate(() => window.api.workbenchRequest({ operation: 'workspaceList' })); assert.equal(listed.data.some((workspace) => workspace.id === 'native-imported-workspace'), false);
       const applied = await page.evaluate((value) => window.api.workbenchRequest({ operation: 'backupImport', backup: value, apply: true }), backup); assert(applied.ok, applied.error); assert.equal(applied.data.applied, true);
+      const rules = await page.evaluate(() => window.api.workbenchRequest({ operation: 'ruleList' }));
+      const offline = rules.data.find((rule) => rule.id === 'fixture-offline');
+      assert.equal(offline.enabled, false); assert.equal(offline.threshold, 1); assert.equal(offline.recovery, 0);
+      const watches = await page.evaluate(() => window.api.workbenchRequest({ operation: 'watchList' }));
+      assert.equal(watches.data.find((watch) => watch.id === 'fixture-memory').enabled, false);
       listed = await page.evaluate(() => window.api.workbenchRequest({ operation: 'workspaceList' })); assert.equal(listed.data.find((workspace) => workspace.id === 'native-imported-workspace').cwd, '/imported');
       const receipts = await page.evaluate(() => window.api.workbenchRequest({ operation: 'backupResults' })); assert(receipts.ok, receipts.error);
       assert.equal(receipts.data.find((item) => item.operationId === applied.data.operationId)?.status, 'committed');
-      assert(fs.existsSync(path.join(userData, 'configuration-before-import.json'))); return { credentialsOmitted: true, previewMutatedNothing: true, applied: true, recoveryFileWritten: true };
+      assert(fs.existsSync(path.join(userData, 'configuration-before-import.json'))); return { credentialsOmitted: true, previewMutatedNothing: true, conflictingHostRejected: true, importedAlertsDisabled: true, applied: true, recoveryFileWritten: true };
     });
     await check('failed backup commit rolls server and workspace state back', async () => {
       const exported = await page.evaluate(() => window.api.workbenchRequest({ operation: 'backupExport' })); assert(exported.ok, exported.error);
@@ -257,6 +275,7 @@ async function main() {
       const beforeWorkspaces = await page.evaluate(() => window.api.workbenchRequest({ operation: 'workspaceList' }));
       const beforeRules = await page.evaluate(() => window.api.workbenchRequest({ operation: 'ruleList' }));
       const backup = exported.data;
+      backup.servers[0].name = 'Must be rolled back'; backup.servers[0].notes = 'Must be rolled back';
       backup.servers.push({ id: 'native-must-rollback', name: 'Rollback fixture', host: '127.0.0.1', port: sshd.address().port, username: 'fixture', authType: 'password' });
       backup.workspaces.push({ id: 'native-must-rollback-workspace', serverId: 'native-must-rollback', name: 'Rollback', cwd: '/rollback' });
       backup.state.rules = [{ id: 'native-must-rollback-rule', serverId, name: 'Rollback rule', metric: 'temperature', threshold: 90, recovery: 80, enabled: true }];
@@ -307,10 +326,36 @@ async function main() {
       await page.waitForFunction((id) => localStorage.getItem('sc.pendingImport.' + id) === null, marker);
       assert.equal(await page.evaluate(() => localStorage.getItem('sc.lang')), 'en', 'Interrupted import must not change presentation preferences');
       const servers = await page.evaluate(() => window.api.listServers()); assert.equal(servers.some((server) => server.id === marker), false);
+      assert.equal((await page.evaluate(() => window.api.storeInfo())).keychainLocked, false);
+      assert.equal(servers.find((s) => s.id === serverId)?.hasPassword, storage.encryptionAvailable);
       const workspaces = await page.evaluate(() => window.api.workbenchRequest({ operation: 'workspaceList' })); assert.equal(workspaces.data.some((workspace) => workspace.id === marker), false);
       const results = await page.evaluate(() => window.api.workbenchRequest({ operation: 'backupResults' })); assert.equal(results.data[0].status, 'failed'); assert.match(results.data[0].error, /Interrupted/);
       assert.equal(fs.existsSync(path.join(userData, 'configuration-import-journal.json')), false);
-      return { forcedExit: true, restarted: true, originalConfigurationRestored: true, failedReceiptQueryable: true };
+      return { forcedExit: true, restarted: true, originalConfigurationRestored: true, failedReceiptQueryable: true, credentialPolicyRestored: true };
+    });
+    await check('committed presentation changes restore on the first native restart', async () => {
+      const exported = await page.evaluate(() => window.api.workbenchRequest({ operation: 'backupExport' }));
+      assert(exported.ok, exported.error);
+      const operationId = 'committed-presentation';
+      const result = await page.evaluate(({ backup, operationId }) => window.api.workbenchRequest({
+        operation: 'backupImport', backup, operationId, apply: true,
+      }), { backup: exported.data, operationId });
+      assert(result.ok, result.error); assert.equal(result.data.operationId, operationId); assert.equal(result.data.status, 'committed');
+      // Emulate the staged UI data left when the renderer exits after the commit but before handling its receipt.
+      await page.evaluate((id) => localStorage.setItem('sc.pendingImport.' + id, JSON.stringify({
+        'sc.lang': 'fr', 'sc.density.user': 'compact', 'sc.opaque': '1', 'sc.theme.user': 'light', 'sc.navHidden': '1', 'sc.tempAlert': '91',
+      })), operationId);
+      await within(application.close(), 15000);
+      application = await _electron.launch({ executablePath, env: { ...process.env, SC_USER_DATA: userData }, timeout: 30000 });
+      page = await application.firstWindow(); page.on('pageerror', (error) => rendererErrors.push(error.message));
+      await page.waitForSelector('.nav-toggle');
+      assert.deepEqual(await page.evaluate((id) => {
+        const root = document.documentElement;
+        return [root.lang, root.dataset.density, root.dataset.theme, root.dataset.opaque, document.querySelector('.sidebar').hidden,
+          localStorage.getItem('sc.tempAlert'), localStorage.getItem('sc.pendingImport.' + id)];
+      }, operationId), ['fr', 'compact', 'light', 'true', true, '91', null]);
+      await page.waitForFunction(async () => (await window.api.getAppSettings()).language === 'fr');
+      return { firstLaunch: true, nativeAndRendererLanguage: 'fr', preferencesApplied: true, pendingRemoved: true };
     });
     await check('no uncaught renderer errors', async () => { assert.deepEqual(rendererErrors, []); return { errors: rendererErrors.length }; });
     await page.screenshot({ path: path.join(artifacts, 'packaged.png') });

@@ -12,10 +12,13 @@ afterEach(() => {
 });
 function fixture(platform = process.platform) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-main-settings-')); directories.push(root);
-  const handlers = new Map(), menus = [];
+  const handlers = new Map(), menus = [], dialogs = [], opened = [];
+  let quits = 0;
   const file = path.resolve('electron/main.cjs'), realRequire = createRequire(file);
   const electron = {
-    app: { getPath: () => root, getVersion: () => '0.12.1', on() {}, requestSingleInstanceLock: () => false, quit() {} },
+    app: { getPath: () => root, getVersion: () => '0.12.1', on() {}, requestSingleInstanceLock: () => false, quit() { quits++; } },
+    dialog: { showMessageBox: async (options) => { dialogs.push(options); return { response: 0 }; } },
+    shell: { openPath: async (folder) => opened.push(folder) },
     ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {} },
     Tray: class { setContextMenu(menu) { menus.push(menu); } setToolTip() {} on() {} },
     Menu: { buildFromTemplate: (menu) => menu }, nativeImage: { createEmpty: () => ({}), createFromPath: () => ({ resize: () => ({}) }) },
@@ -24,10 +27,20 @@ function fixture(platform = process.platform) {
       ? { checkUpdate: async () => { throw new Error('HTTP 429'); } } : realRequire(name),
     __dirname: path.dirname(file), process: { platform, env: {}, on() {} },
     module: { exports: {} }, console, setTimeout, fetch: async () => ({ ok: false, status: 429 }), AbortSignal };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8') + '\nmodule.exports = {loadAppSettings, createTray};', context);
-  return { root, handlers, menus, control: context.module.exports };
+  vm.runInNewContext(fs.readFileSync(file, 'utf8') + '\nmodule.exports = {loadAppSettings, createTray, showStartupError};', context);
+  return { root, handlers, menus, dialogs, opened, quitCount: () => quits, control: context.module.exports };
 }
 describe('main-process language settings', () => {
+  it('offers local recovery without disclosing file contents or leaving a hidden process', async () => {
+    const f = fixture(), before = f.quitCount();
+    lang.setLanguage('zh-CN');
+    await f.control.showStartupError({ code: 'CONFIG_RECOVERY_FAILED', message: 'private-fixture' });
+    expect(f.dialogs[0]).toMatchObject({ message: lang.t('cfgBanner.startupFailed'), cancelId: 1 });
+    expect(f.dialogs[0].detail).toContain('configuration-import-journal.json');
+    expect(f.opened).toEqual([f.root]);
+    expect(f.quitCount()).toBe(before + 1);
+    expect(JSON.stringify(f.dialogs) + fs.readFileSync(path.join(f.root, 'error.log'), 'utf8')).not.toContain('private-fixture');
+  });
   it('exposes manual updates for the unsigned macOS build', () => {
     const f = fixture('darwin'); f.control.loadAppSettings();
     expect(f.handlers.get('app:get-settings')().updateSupported).toBe(false);

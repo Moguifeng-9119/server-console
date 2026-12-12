@@ -528,7 +528,9 @@
     "removedTip": "Los servidores de la aplicación nunca se eliminan automáticamente",
     "locked": "Archivo no disponible. Se ha pausado la escritura. Revisa el archivo y reinicia la aplicación.",
     "original": "Se omitieron los datos dañados. Original guardado en {{backup}}.",
-    "open": "Abrir carpeta de datos"
+    "open": "Abrir carpeta de datos",
+    "keychainLocked": "No se pueden leer las credenciales. Los ajustes del servidor son de solo lectura. Desbloquea el almacén de claves del sistema y reinicia la aplicación.",
+    "startupFailed": "No se han podido cargar los datos locales. Revisa los archivos y permisos de la carpeta de datos antes de reiniciar."
   },
   "relay": {
     "title": "Relé de servidor (contenido fuente de muelles en la izquierda, directorio de destino a la derecha)",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "Algunos datos de monitorización no están disponibles",
     "gpuProcessesUnavailable": "Datos de procesos de GPU no disponibles",
     "logPendingPreview": "Vista previa del registro sin procesar",
-    "editLog": "Editar monitor"
+    "editLog": "Editar monitor",
+    "backupRestoreFailed": "No se pudieron restaurar los ajustes importados. Comprueba el espacio libre y reinicia. Se conservan los ajustes pendientes.",
+    "workspaceHomeMissing": "No se pudo leer la carpeta personal remota. Escribe una ruta absoluta.",
+    "workspacePathInvalid": "Escribe una ruta absoluta que empiece por /, de hasta 4096 caracteres.",
+    "workspaceOptional": "Tarea y servicios (opcional)",
+    "workspaceDiscard": "¿Descartar los ajustes del espacio de trabajo sin guardar?",
+    "workspaceEdit": "Editar espacio de trabajo",
+    "workspaceRemove": "¿Quitar «{{name}}»? Se conservarán los archivos y las tareas del servidor.",
+    "workspaceNameHint": "Escribe un nombre de entre 1 y 120 caracteres.",
+    "backupPreferences": "Preferencias de visualización",
+    "backupInvalid": "No se pudo leer la copia. Elige una copia de ServerConsole válida.",
+    "backupUnconfirmed": "Importación sin confirmar. Se guardaron tus preferencias. Al reintentar se comprobará el registro.",
+    "backupReview": "Se actualizan los elementos con el mismo ID y se conservan los demás. Los avisos y reglas importados se desactivan. Los comandos no se ejecutan automáticamente.",
+    "condition": "Condición de activación",
+    "ruleRecoveryHint": "El valor de recuperación no debe superar el límite superior ni quedar por debajo del inferior.",
+    "quietPair": "Introduce ambas horas del período de silencio.",
+    "offlineRuleHint": "Avisar si SSH sigue desconectado durante el tiempo indicado. La alerta se borra al reconectar.",
+    "backupSkipped": "Copia preparada. Se conservaron solo en este equipo {{n}} registros de servidores eliminados.",
+    "backupExported": "Copia preparada.",
+    "syncTab": "Subida automática"
   },
   "filePreview": {
     "imageTitle": "Vista previa de imagen",

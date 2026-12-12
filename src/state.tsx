@@ -80,7 +80,7 @@ function nowTime() {
   return new Date().toLocaleTimeString('zh-CN', { hour12: false });
 }
 
-export function StoreProvider({ children }: { children: ReactNode }) {
+export function StoreProvider({ children, recoveryWarning }: { children: ReactNode; recoveryWarning: boolean }) {
   const [sampleNow, setSampleNow] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setSampleNow(Date.now()), 5000); return () => clearInterval(timer); }, []);
   const [demo, setDemo] = useState(!isElectron);
@@ -118,7 +118,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const dismissToast = useCallback((id: number) => setToasts((prev) => prev.filter((item) => item.id !== id)), []);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const seq = useRef(1);
-  const languageWarningShown = useRef(false);
+  const startupWarningsShown = useRef(false);
   const knownAlerts = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -187,11 +187,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [pushToast]);
 
   useEffect(() => {
-    if (initializationWarning && !languageWarningShown.current) {
-      languageWarningShown.current = true;
-      pushToast({ level: 'error', title: i18n.t('backend.error'), detail: initializationWarning });
-    }
-  }, [pushToast]);
+    if (startupWarningsShown.current) return;
+    startupWarningsShown.current = true;
+    if (initializationWarning) pushToast({ level: 'error', title: i18n.t('backend.error'), detail: initializationWarning });
+    if (recoveryWarning) pushToast({ level: 'warn', title: i18n.t('features.backupRestoreFailed') });
+  }, [pushToast, recoveryWarning]);
 
   const refresh = useCallback(async () => {
     if (!api) return;
@@ -220,18 +220,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => api?.onImportResult?.((result) => {
-    try { settlePresentationImport(localStorage, result); } catch (error) { pushToast({ level: 'error', title: i18n.t('backend.error'), detail: String(error) }); }
     if (result.status === 'committed') void refresh().catch((error) => pushToast({ level: 'error', title: i18n.t('backend.error'), detail: String(error) }));
+    try { settlePresentationImport(localStorage, result); }
+    catch (error) {
+      pushToast({ level: 'warn', title: i18n.t('features.backupRestoreFailed'), detail: String(error) });
+      if (result.status === 'committed') return;
+    }
     pushToast({ level: result.status === 'committed' ? 'info' : 'error', title: i18n.t(result.status === 'committed' ? 'features.backupImportedRestart' : 'backend.error'), detail: result.error });
   }), [refresh, pushToast]);
-
-  useEffect(() => {
-    if (!api) return;
-    void api.workbenchRequest<Array<{ operationId: string; status: string }>>({ operation: 'backupResults' }).then((result) => {
-      if (!result.ok || !Array.isArray(result.data)) return;
-      for (const receipt of result.data) settlePresentationImport(localStorage, receipt);
-    }).catch((error) => pushToast({ level: 'error', title: i18n.t('backend.error'), detail: String(error) }));
-  }, [pushToast]);
 
   // 首次加载：有真实服务器配置就切到实数据，否则停在演示数据；同时回读上次会话的审计日志
   useEffect(() => {

@@ -528,7 +528,9 @@
     "removedTip": "Les serveurs de l'application ne sont jamais automatiquement supprimés",
     "locked": "Fichier indisponible. Écriture suspendue. Vérifiez le fichier et relancez l’application.",
     "original": "Données endommagées ignorées. Original conservé dans {{backup}}.",
-    "open": "Ouvrir le dossier de données"
+    "open": "Ouvrir le dossier de données",
+    "keychainLocked": "Identifiants enregistrés indisponibles. Les paramètres des serveurs sont en lecture seule. Déverrouillez le trousseau système et relancez l’application.",
+    "startupFailed": "Impossible de charger les données locales. Vérifiez les fichiers et les autorisations du dossier de données avant de redémarrer."
   },
   "relay": {
     "title": "Relai de serveur (contenu de source sur la gauche, répertoire cible sur la droite)",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "Certaines données de surveillance sont indisponibles",
     "gpuProcessesUnavailable": "Données des processus GPU indisponibles",
     "logPendingPreview": "Aperçu du journal non traité",
-    "editLog": "Modifier la surveillance"
+    "editLog": "Modifier la surveillance",
+    "backupRestoreFailed": "Impossible de restaurer les réglages importés. Vérifiez l’espace libre et redémarrez. Les réglages en attente sont conservés.",
+    "workspaceHomeMissing": "Dossier personnel distant inaccessible. Saisissez un chemin absolu.",
+    "workspacePathInvalid": "Saisissez un chemin absolu commençant par /, de 4096 caractères maximum.",
+    "workspaceOptional": "Tâche et services (facultatif)",
+    "workspaceDiscard": "Abandonner les réglages non enregistrés de l’espace de travail ?",
+    "workspaceEdit": "Modifier l’espace de travail",
+    "workspaceRemove": "Supprimer « {{name}} » ? Les fichiers et tâches distants seront conservés.",
+    "workspaceNameHint": "Saisissez un nom de 1 à 120 caractères.",
+    "backupPreferences": "Préférences d’affichage",
+    "backupInvalid": "Sauvegarde illisible. Choisissez une sauvegarde ServerConsole valide.",
+    "backupUnconfirmed": "Importation non confirmée. Les préférences sont conservées. Un nouvel essai vérifiera le résultat.",
+    "backupReview": "Les éléments de même ID seront mis à jour. Les autres sont conservés. Les rappels et règles importés sont désactivés. Aucune commande ne sera lancée automatiquement.",
+    "condition": "Condition de déclenchement",
+    "ruleRecoveryHint": "Le seuil de retour doit être inférieur ou égal à la limite haute, ou supérieur ou égal à la limite basse.",
+    "quietPair": "Indiquez le début et la fin du mode silencieux.",
+    "offlineRuleHint": "Alerte si SSH reste déconnecté pendant la durée indiquée. Elle est levée à la reconnexion.",
+    "backupSkipped": "Sauvegarde prête. Les {{n}} entrées des serveurs supprimés restent uniquement sur cet appareil.",
+    "backupExported": "Sauvegarde prête.",
+    "syncTab": "Envoi auto"
   },
   "filePreview": {
     "imageTitle": "Aperçu de l’image",

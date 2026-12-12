@@ -16,7 +16,7 @@ export function CredentialStatus() {
   return <div className={`credential-status ${info?.mode === 'session' ? 'session' : ''}`} role="status">
     <strong>{t(!api ? 'workbench.browserStorage' : error ? 'workbench.storageError' : !info ? 'workbench.storageChecking' : info.mode === 'encrypted' ? 'workbench.encrypted' : 'workbench.sessionOnly')}</strong>
     <p>{error || t(!api ? 'workbench.browserStorageNote' : info?.mode === 'encrypted' ? 'workbench.encryptedNote' : info?.mode === 'session' ? 'workbench.sessionNote' : 'workbench.storageChecking')}</p>
-    {info?.migrationError && <p role="alert">{info.migrationError}</p>}
+    {info?.migrationError && <p role="alert">{t(info.keychainLocked ? 'cfgBanner.keychainLocked' : 'cfgBanner.locked')}</p>}
     {info && <small>{t('workbench.storageBackend')}: <span className="mono">{info.backend}</span></small>}
   </div>;
 }

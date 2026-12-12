@@ -528,7 +528,9 @@
     "removedTip": "アプリ内のサーバは自動削除されません",
     "locked": "ファイルを読み込めないため書き込みを停止しました。確認後、アプリを再起動してください。",
     "original": "破損したデータをスキップしました。元の内容は {{backup}} に保存しました。",
-    "open": "データフォルダを開く"
+    "open": "データフォルダを開く",
+    "keychainLocked": "保存された認証情報を読み込めません。サーバー設定は読み取り専用です。システムのキーストアを解除し、アプリを再起動してください。",
+    "startupFailed": "ローカルデータを読み込めません。データフォルダ内のファイルとアクセス権を確認してから、再起動してください。"
   },
   "relay": {
     "title": "サーバリレー (左側のソースの内容、右側のターゲットディレクトリを選択)",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "一部の監視データを取得できません",
     "gpuProcessesUnavailable": "GPU プロセス情報を取得できません",
     "logPendingPreview": "未処理ログのプレビュー",
-    "editLog": "監視設定を編集"
+    "editLog": "監視設定を編集",
+    "backupRestoreFailed": "インポートした設定を復元できませんでした。空き容量を確認し、再起動してください。未適用の設定は保存されています。",
+    "workspaceHomeMissing": "リモートのホームディレクトリを取得できません。絶対パスを入力してください。",
+    "workspacePathInvalid": "/ から始まる絶対パスを 4096 文字以内で入力してください。",
+    "workspaceOptional": "タスクとサービス（任意）",
+    "workspaceDiscard": "保存していないワークスペースの設定を破棄しますか？",
+    "workspaceEdit": "ワークスペースを編集",
+    "workspaceRemove": "「{{name}}」を削除しますか？リモートのファイルとタスクは保持されます。",
+    "workspaceNameHint": "名前を 1～120 文字で入力してください。",
+    "backupPreferences": "表示設定",
+    "backupInvalid": "バックアップを読み込めません。有効な ServerConsole バックアップを選択してください。",
+    "backupUnconfirmed": "インポートを確認できません。設定は保持され、再試行時に記録を確認します。",
+    "backupReview": "同じ ID の項目を更新し、他は保持します。取り込んだ通知とルールは無効になり、コマンドは自動実行されません。",
+    "condition": "トリガー条件",
+    "ruleRecoveryHint": "復帰値は上限以下、または下限以上に設定してください。",
+    "quietPair": "開始時刻と終了時刻の両方を入力してください。",
+    "offlineRuleHint": "指定時間 SSH の切断が続いたら通知し、再接続すると解除します。",
+    "backupSkipped": "バックアップを作成しました。削除したサーバーの記録 {{n}} 件はローカルのみに残しました。",
+    "backupExported": "バックアップを作成しました。",
+    "syncTab": "自動アップロード"
   },
   "filePreview": {
     "imageTitle": "画像プレビュー",

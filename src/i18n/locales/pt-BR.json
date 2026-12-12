@@ -528,7 +528,9 @@
     "removedTip": "Servidores no aplicativo nunca são auto-deletados",
     "locked": "Arquivo indisponível. Gravação pausada. Confira o arquivo e reinicie o aplicativo.",
     "original": "Registros danificados ignorados. Original salvo em {{backup}}.",
-    "open": "Abrir pasta de dados"
+    "open": "Abrir pasta de dados",
+    "keychainLocked": "As credenciais salvas estão indisponíveis. Os ajustes do servidor são somente leitura. Desbloqueie o chaveiro do sistema e reinicie o aplicativo.",
+    "startupFailed": "Não foi possível carregar os dados locais. Confira os arquivos e as permissões na pasta de dados antes de reiniciar."
   },
   "relay": {
     "title": "Relé de servidor (conteúdo de fonte de pick à esquerda, diretório de destino à direita)",
@@ -1025,7 +1027,26 @@
     "partialMetrics": "Alguns dados de monitoramento estão indisponíveis",
     "gpuProcessesUnavailable": "Dados de processos da GPU indisponíveis",
     "logPendingPreview": "Prévia do registro não processado",
-    "editLog": "Editar monitor"
+    "editLog": "Editar monitor",
+    "backupRestoreFailed": "Não foi possível restaurar as configurações importadas. Verifique o espaço livre e reinicie. Os dados pendentes foram mantidos.",
+    "workspaceHomeMissing": "Não foi possível ler a pasta pessoal remota. Informe um caminho absoluto.",
+    "workspacePathInvalid": "Informe um caminho absoluto iniciado por / com até 4096 caracteres.",
+    "workspaceOptional": "Tarefa e serviços (opcional)",
+    "workspaceDiscard": "Descartar as configurações não salvas do espaço de trabalho?",
+    "workspaceEdit": "Editar espaço de trabalho",
+    "workspaceRemove": "Remover “{{name}}”? Arquivos e tarefas remotos serão mantidos.",
+    "workspaceNameHint": "Digite um nome de 1 a 120 caracteres.",
+    "backupPreferences": "Preferências de exibição",
+    "backupInvalid": "Não foi possível ler o backup. Escolha um backup válido do ServerConsole.",
+    "backupUnconfirmed": "Importação não confirmada. As preferências foram mantidas. Uma nova tentativa verificará o registro.",
+    "backupReview": "Itens com o mesmo ID serão atualizados. Os demais serão mantidos. Lembretes e regras importados ficam desativados. Comandos não serão executados automaticamente.",
+    "condition": "Condição de disparo",
+    "ruleRecoveryHint": "A recuperação deve ocorrer no limite superior ou abaixo dele, ou no limite inferior ou acima dele.",
+    "quietPair": "Informe o início e o fim do horário silencioso.",
+    "offlineRuleHint": "Alertar se o SSH permanecer desconectado pelo tempo definido. A reconexão encerra o alerta.",
+    "backupSkipped": "Backup pronto. {{n}} registros de servidores removidos foram mantidos apenas neste dispositivo.",
+    "backupExported": "Backup pronto.",
+    "syncTab": "Envio automático"
   },
   "filePreview": {
     "imageTitle": "Pré-visualização de imagem",
