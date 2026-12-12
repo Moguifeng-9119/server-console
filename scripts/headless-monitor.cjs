@@ -28,7 +28,7 @@ async function createHeadlessMonitor({ config, token, directory, collect = colle
   const settings = normalizeConfig(config);
   if (typeof token !== 'string' || !/^[!-~]{32,512}$/.test(token)) throw new Error('SC_MONITOR_TOKEN must contain at least 32 bytes, using visible ASCII without spaces');
   const store = history || new HistoryStore(directory, onError), snapshots = new Map(), previous = new Map(), busy = new Set();
-  const nextAt = new Map(), active = new Set();
+  const nextAt = new Map(), active = new Set(), rounds = new Set();
   let alerts = null;
   try {
     if (config.rules?.length || config.watches?.length || fs.existsSync(path.join(directory, 'collector-alerts.json'))) {
@@ -67,15 +67,22 @@ async function createHeadlessMonitor({ config, token, directory, collect = colle
       busy.add(server.id); nextAt.set(server.id, Date.now() + settings.intervalMs);
       const work = sample(server).catch(onError).finally(() => {
         busy.delete(server.id); active.delete(work);
+        for (const round of rounds) {
+          round.pending.delete(server.id);
+          if (!round.pending.size) { rounds.delete(round); round.resolve(); }
+        }
         if (!closing) queueMicrotask(pump);
       });
       active.add(work);
     }
   };
   const poll = async () => {
+    if (closing) return;
+    // A round includes samples already in flight and hosts waiting for a slot.
+    const done = new Promise((resolve) => rounds.add({ pending: new Set(settings.servers.map((s) => s.id)), resolve }));
     for (const s of settings.servers) if (!busy.has(s.id)) nextAt.delete(s.id);
     pump();
-    await Promise.all([...active]);
+    await done;
   };
   const server = http.createServer(async (request, response) => {
     const send = (status, value) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); response.end(JSON.stringify(value)); };
@@ -124,6 +131,8 @@ async function createHeadlessMonitor({ config, token, directory, collect = colle
     closing = true; clearInterval(timer);
     await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
     await Promise.allSettled([...active]);
+    for (const round of rounds) round.resolve();
+    rounds.clear();
     try { await alerts?.close(); } finally { await store.close(); }
   } };
 }

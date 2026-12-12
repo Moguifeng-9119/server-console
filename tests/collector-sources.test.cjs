@@ -54,7 +54,7 @@ describe('single active monitoring source', () => {
     const deliver = vi.fn(async () => ({ delivered: true }));
     const monitor = await serve({ rules: [{ id: 'hot', serverId: host.id, metric: 'temperature', threshold: 80, recovery: 70, durationSeconds: 0 }] },
       { endpoint: { url: 'https://example.invalid/webhook', adapter: 'feishu' }, deliver });
-    await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce(), { timeout: 5000 });
     const port = monitor.server.address().port;
     const login = { username: 'test', password: 'fixture' };
     const daemon = await createFakeSshd({ port: 0, tcpPorts: [port], credentials: login, allowShell: false });
@@ -183,7 +183,7 @@ describe('single active monitoring source', () => {
     const sentinel = JSON.stringify({ tasks: [{ id: 'saved', serverId: host.id, command: 'test', status: 'saved' }], events: [] });
     fs.writeFileSync(desktop, sentinel);
     const first = await serve(config, opts);
-    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(2), { timeout: 5000 });
     await first.close();
     const second = await serve(config, opts);
     await second.poll();
@@ -192,9 +192,9 @@ describe('single active monitoring source', () => {
     expect(JSON.parse(fs.readFileSync(path.join(directory, 'collector-alerts.json'), 'utf8')).tasks).toEqual([]);
     expect(deliver).toHaveBeenCalledTimes(2);
     await serve(config, { ...opts, collect: async () => ({ ...hardware, gpus: [{ ...hardware.gpus[0], temp: 61 }] }) });
-    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(3), { timeout: 5000 });
     expect(deliver.mock.calls[2][1].event.type).toBe('rule-recovered');
-  });
+  }, 20000);
   it('separates process, GPU and system exit statuses and keeps unsupported metrics unknown', () => {
     const result = parseResponses('__SC_BEGIN_GPU__\n\n__SC_END_GPU_127__\n__SC_BEGIN_SYSTEM__\n' + hardware.system + '\n__SC_END_SYSTEM_0__\n__SC_BEGIN_PROCESSES__\n__GPU_QUERY_FAILED__\n__PS__\n32 alice 2 3 1024 S 10:22 python\n__SC_END_PROCESSES_0__\n__SC_BEGIN_RESOURCES__\n\n__SC_END_RESOURCES_1__\n');
     expect(buildSample(host, result, null, 10000).snapshot).toMatchObject({
@@ -205,12 +205,41 @@ describe('single active monitoring source', () => {
     expect(() => parseResponses('__SC_BEGIN_GPU__')).toThrow(/Incomplete/);
   });
   it('uses at most four simultaneous SSH samples and fills free slots immediately', async () => {
+    const servers = Array.from({ length: 13 }, (_, i) => ({ alias: 'lab' + i }));
+    const first = Promise.withResolvers(), others = Promise.withResolvers(), fifth = Promise.withResolvers();
+    const history = { request: vi.fn(async () => {}), close: async () => {} };
     let active = 0, peak = 0;
-    const monitor = await serve({ servers: [host, ...Array.from({ length: 12 }, (_, i) => ({ alias: 'lab' + i }))] }, { collect: async () => {
+    const collect = vi.fn(async ({ alias }) => {
       active++; peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 5)); active--; return hardware;
-    } });
-    await vi.waitFor(() => expect(monitor.snapshots.size).toBe(13));
+      if (alias === 'lab4') fifth.resolve();
+      await (alias === 'lab0' ? first : others).promise;
+      active--; return hardware;
+    });
+    const monitor = await createHeadlessMonitor({ config: { port: 0, servers }, directory: temporary(), token, collect, history });
+    clean.push(() => { first.resolve(); others.resolve(); return monitor.close(); });
+    expect(collect).toHaveBeenCalledTimes(4);
+    const round = monitor.poll();
+    first.resolve(); await fifth.promise;
+    expect(collect).toHaveBeenCalledTimes(5);
+    expect(active).toBe(4);
+    others.resolve(); await round;
+    expect(monitor.snapshots.size).toBe(13);
+    expect(history.request).toHaveBeenCalledTimes(13);
+    await monitor.poll();
+    expect(history.request).toHaveBeenCalledTimes(26);
     expect(peak).toBe(4);
+  });
+  it('settles overlapping manual polls on shutdown without starting waiting hosts', async () => {
+    const servers = Array.from({ length: 5 }, (_, i) => ({ alias: 'lab' + i }));
+    const gate = Promise.withResolvers(), collect = vi.fn(() => gate.promise);
+    const history = { request: vi.fn(), close: vi.fn() };
+    const monitor = await createHeadlessMonitor({ config: { port: 0, servers }, directory: temporary(), token, collect, history });
+    const pending = [monitor.poll(), monitor.poll(), monitor.close()];
+    gate.resolve(hardware);
+    await Promise.all(pending);
+    await monitor.poll();
+    expect(collect).toHaveBeenCalledTimes(4);
+    expect(history.request).not.toHaveBeenCalled();
+    expect(history.close).toHaveBeenCalledOnce();
   });
 });

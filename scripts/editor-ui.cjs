@@ -72,22 +72,23 @@ async function run(browser, url) {
       await bar.locator('input').first().fill('32'); await bar.locator('input').last().fill('48');
       await btn(strings.editor.replaceAll).click();
       await page.waitForSelector('.viewer-dlg[data-unsaved=true]');
-      assert((await lines.textContent()).includes('48'));
+      await lines.filter({ hasText: /batch:\s*48/ }).waitFor();
       if (locale === 'en') {
         await page.screenshot({ path: path.join(out, 'yaml.png') });
         await btn(strings.features.reviewChanges).click();
-        await page.locator('.monaco-diff-editor .modified .view-lines').first().waitFor();
+        await page.locator('.monaco-diff-editor .modified .view-lines').filter({ hasText: /batch:\s*48/ }).first().waitFor();
         await page.screenshot({ path: path.join(out, 'diff.png') });
         await btn(strings.textViewer.saveToServer).click();
         await btn(strings.editor.compare).click();
         await drawer.getByText('16000').first().waitFor();
         assert.equal(await page.evaluate(() => window.__fixture.edits.length), 1);
         await btn(strings.editor.keepDraft).click();
-        assert((await lines.textContent()).includes('48'));
+        await lines.filter({ hasText: /batch:\s*48/ }).waitFor();
         await btn(strings.features.reviewChanges).click(); await btn(strings.textViewer.saveToServer).click();
         await page.waitForFunction(() => !document.querySelector('[data-unsaved=true]'));
         const saved = await page.evaluate(() => window.__fixture.edits);
         assert.equal(saved[0].hash, 'a'.repeat(64)); assert.equal(saved[1].hash, 'b'.repeat(64));
+        assert.match(saved[1].content, /batch: 48\n/);
         assert.equal(saved[0].content, saved[1].content); pass('preview and explicit conflict recovery preserve draft, verify latest fingerprint');
         await close(); await open('train.py'); await lines.waitFor();
         await btn(strings.editor.findReplace).click();
