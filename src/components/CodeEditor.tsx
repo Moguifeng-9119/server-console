@@ -104,6 +104,7 @@ export default function CodeEditor({ name, value, original, onEdit, onReview, re
     };
     let view: Editor;
     let originalModel: Model | undefined;
+    let comparison: editor.IDiffEditorViewModel | undefined;
     if (diff && original != null) {
       originalModel = editor.createModel(original, lang);
       const compare = editor.createDiffEditor(holder.current, {
@@ -111,7 +112,10 @@ export default function CodeEditor({ name, value, original, onEdit, onReview, re
         renderOverviewRuler: false, ignoreTrimWhitespace: false, renderMarginRevertIcon: false, maxComputationTime: 1800,
         diffAlgorithm: 'advanced', enableSplitViewResizing: true,
       });
-      compare.setModel({ original: originalModel, modified });
+      // Own the comparison so a pending worker request is cancelled before
+      // either text model disappears, including on a rapid return to editing.
+      comparison = compare.createViewModel({ original: originalModel, modified });
+      compare.setModel(comparison);
       view = compare; current.current = compare.getModifiedEditor();
     } else {
       view = editor.create(holder.current, { ...options, model: modified });
@@ -124,7 +128,10 @@ export default function CodeEditor({ name, value, original, onEdit, onReview, re
     code.addCommand(KeyMod.CtrlCmd | KeyCode.KeyH, show);
     code.addCommand(KeyMod.CtrlCmd | KeyCode.KeyS, () => latest.current.onReview());
     return () => {
-      current.current = null; view.dispose(); originalModel?.dispose();
+      current.current = null;
+      view.dispose();
+      comparison?.dispose();
+      originalModel?.dispose();
     };
   }, [diff, lang, name, original]);
   useEffect(() => { current.current?.updateOptions({ readOnly }); }, [readOnly, diff, original]);

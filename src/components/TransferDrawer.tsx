@@ -11,6 +11,7 @@ import {
   Search,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { readPreference, savePreference } from '../telemetry/preferences';
 import { Drawer } from './Drawer';
 import { api } from '../api';
 import { useTransfers } from '../transfers';
@@ -227,14 +228,14 @@ export function TransferDrawer() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [finishedOpen, setFinishedOpen] = useState(false); // 「全部」视图下完成区默认折叠
   const [renderCap, setRenderCap] = useState(200); // 任务过多时渐进渲染
-  const [verifyOn, setVerifyOn] = useState(() => localStorage.getItem('sc.tf.verify') === '1');
+  const [verifyOn, setVerifyOn] = useState(() => readPreference('sc.tf.verify') === '1');
 
   useEffect(() => {
     api?.transferOptions({ verify: verifyOn });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setVerify = (v: boolean) => {
     setVerifyOn(v);
-    localStorage.setItem('sc.tf.verify', v ? '1' : '0');
+    savePreference('sc.tf.verify', v ? '1' : '0');
     api?.transferOptions({ verify: v });
   };
 

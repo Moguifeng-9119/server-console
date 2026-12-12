@@ -73,7 +73,9 @@ Old persisted tasks without execution inputs are paused with a recovery explanat
 
 ## Keyboard and text editing
 
-File checkboxes support Space; file-open and actions buttons support Enter. Sorting and load-more controls are buttons. The pane separator supports arrow keys and Home. Dialogs trap Tab/Shift+Tab, close with Escape and restore focus. In relay folder creation, the first Escape closes the inline input and the next closes the dialog.
+Drag the sidebar, drawer, file or terminal divider to resize it. With the divider focused, use the arrow keys to resize, Home and End for its limits, or Enter to reset it. Double-click also resets it. Each server remembers separate proportions for terminal rows and columns. Each drawer remembers its width.
+
+Press Space on a file checkbox or Enter on the open and action buttons. Dialogs keep Tab and Shift+Tab within the dialog, close with Escape and restore focus. When creating a relay folder, the first Escape closes the inline input and the next closes the dialog.
 
 See [remote editing and log search](WORKBENCH-GUIDE.md#remote-files-and-log-search) for save limits and large files. Unsaved text protects close and navigation. Reloading asks before discarding a draft. Editing and reload controls are disabled during save. Terminal selection and session closing use separate buttons. Ctrl/Cmd+K opens commands when navigation is available.
 

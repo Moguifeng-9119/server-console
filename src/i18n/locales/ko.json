@@ -162,7 +162,7 @@
     "invalidMode": "잘못된 권한",
     "invalidModeDetail": "권한은 755 또는 644 같은 8진수여야 합니다",
     "textUnavailable": "텍스트로 표시할 수 없습니다. 내려받아 로컬에서 여세요",
-    "splitHint": "화살표 키나 드래그로 너비 조절, Home으로 균등 너비 복원",
+    "splitHint": "드래그하거나 방향키로 크기를 조절합니다. 두 번 클릭하거나 Enter 키를 누르면 너비를 균등하게 나눕니다.",
     "confirm": "확인",
     "delete": "삭제",
     "nameLabel": "이름"
@@ -266,17 +266,14 @@
     "about": "정보",
     "close": "닫기",
     "secOption": "{{s}}초",
-    "thresholds": "알림 임계값: {{warn}}% / {{high}}% / {{crit}}%",
-    "yellow": "노랑",
-    "orange": "주황",
-    "red": "빨강",
+    "thresholds": "사용률 단계",
     "tempAlertNote": "(GPU별; 온도가 보고되지 않은 GPU는 제외)",
     "closeAction": "창 닫기 동작",
     "caAsk": "전송 중이면 확인, 아니면 종료",
     "caMinimize": "닫으면 트레이로 숨기기 (전송 계속)",
     "caExit": "즉시 종료",
-    "webhook": "알림 Webhook (DingTalk / Feishu / WeCom 봇, 선택)",
-    "webhookPh": "https://oapi.dingtalk.com/robot/send?access_token=…",
+    "webhook": "알림 Webhook(선택 사항)",
+    "webhookPh": "https://example.com/webhook",
     "webhookSave": "저장",
     "webhookSaved": "Webhook 저장됨",
     "webhookTest": "테스트",
@@ -314,8 +311,8 @@
     "helpDrag": "파일을 오른쪽 창으로 드래그",
     "helpDragV": "현재 원격 디렉터리로 업로드",
     "helpEsc": "Esc (전송 센터)",
-    "helpEscV": "진행 중인 전송이 없으면 서랍 닫기",
-    "aboutDesc": "로컬 중심의 다중 서버 GPU 모니터링 / SFTP / 전송 도구입니다. 데이터는 본인 컴퓨터와 서버에서 처리됩니다.",
+    "helpEscV": "패널을 닫아도 전송은 계속됩니다.",
+    "aboutDesc": "SSH를 통해 GPU를 모니터링하고 실험을 관리하며 파일을 전송합니다.",
     "ghRepo": "GitHub 저장소",
     "issues": "문제 보고",
     "checkUpdate": "업데이트 확인",
@@ -351,7 +348,11 @@
     "updateUpToDate": "최신 버전입니다.",
     "updateVersion": "버전 {{version}}을(를) 사용할 수 있습니다.",
     "updateOpenPage": "릴리스 페이지 열기",
-    "manualUpdateMac": "이 macOS 버전은 릴리스 페이지에서 수동으로 업데이트합니다."
+    "manualUpdateMac": "이 macOS 버전은 릴리스 페이지에서 수동으로 업데이트합니다.",
+    "level_warn": "주의",
+    "level_high": "높음",
+    "level_crit": "위험",
+    "thresholdHint": "GPU 메모리 사용률이 위험 수준에 도달하면 알림을 보냅니다."
   },
   "terminal": {
     "termN": "터미널 {{n}}",
@@ -368,7 +369,8 @@
     "searchPh": "터미널에서 검색…",
     "searchPrev": "이전 일치",
     "searchNext": "다음 일치",
-    "searchClose": "검색 닫기"
+    "searchClose": "검색 닫기",
+    "resize": "터미널 크기 조절. 두 번 클릭하거나 Enter 키를 누르면 균등 분할합니다."
   },
   "serverManager": {
     "title": "서버 연결",
@@ -480,7 +482,7 @@
     "zombieAlert": "좀비 프로세스 감지 ({{name}})",
     "sigSent": "SIG{{signal}} 전송 → {{pid}}",
     "killFail": "프로세스 {{pid}} 종료 실패",
-    "restarting": "{{service}} 재시작 중",
+    "restarting": "{{service}} 재시작 완료",
     "restartFail": "{{service}} 재시작 실패",
     "procGone": "프로세스 {{pid}}을 찾을 수 없습니다",
     "procGoneDetail": "이미 종료되었을 수 있습니다",
@@ -1134,7 +1136,8 @@
     "unavailable": "사용 불가",
     "failed": "작업 실패. 다시 시도하세요.",
     "filter": "필터",
-    "noOwners": "프로세스 없음"
+    "noOwners": "프로세스 없음",
+    "storageWarning": "설정을 저장하지 못했습니다. 변경 사항은 현재 창에만 적용됩니다."
   },
   "deliveries": {
     "title": "전송 기록",

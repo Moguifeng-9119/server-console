@@ -207,7 +207,7 @@
     "invalidMode": "格式错误",
     "invalidModeDetail": "权限代码必须为八进制数字（如 755 或 644）",
     "textUnavailable": "无法作为文本查看，可下载后打开",
-    "splitHint": "用方向键或拖拽调节面板，Home 恢复等宽",
+    "splitHint": "拖动或按方向键调整宽度，双击或按回车键平分",
     "confirm": "确认",
     "delete": "删除",
     "nameLabel": "名称"
@@ -295,7 +295,7 @@
     "zombieAlert": "出现僵尸进程（{{name}}）",
     "sigSent": "已发送 SIG{{signal}} → {{pid}}",
     "killFail": "结束进程 {{pid}} 失败",
-    "restarting": "正在重启 {{service}}",
+    "restarting": "已重启 {{service}}",
     "restartFail": "重启 {{service}} 失败",
     "procGone": "进程 {{pid}} 不存在",
     "procGoneDetail": "可能已自行退出",
@@ -405,10 +405,7 @@
     "language": "语言 / Language",
     "refresh": "刷新间隔：{{s}}s",
     "secOption": "{{s}} 秒",
-    "thresholds": "告警阈值：{{warn}}% / {{high}}% / {{crit}}%",
-    "yellow": "黄",
-    "orange": "橙",
-    "red": "红",
+    "thresholds": "使用率分级",
     "alertsEnabled": "启用告警（新异常只通知一次）",
     "tempAlert": "温度告警阈值：≥ {{v}}°C",
     "tempAlertNote": "（GPU 逐卡判定，驱动未上报温度的卡不参与）",
@@ -416,8 +413,8 @@
     "caAsk": "有传输时询问，无传输直接退出",
     "caMinimize": "关闭 = 隐藏到托盘（传输继续）",
     "caExit": "直接退出",
-    "webhook": "告警 Webhook（钉钉 / 飞书 / 企微机器人，可选）",
-    "webhookPh": "https://oapi.dingtalk.com/robot/send?access_token=…",
+    "webhook": "告警 Webhook（可选）",
+    "webhookPh": "https://example.com/webhook",
     "webhookSave": "保存",
     "webhookSaved": "Webhook 已保存",
     "webhookTest": "测试",
@@ -460,9 +457,9 @@
     "helpDrag": "拖拽文件到右侧面板",
     "helpDragV": "上传到远程当前目录",
     "helpEsc": "Esc（传输中心）",
-    "helpEscV": "无活跃传输时可关闭抽屉",
+    "helpEscV": "关闭面板，正在进行的传输会继续。",
     "about": "关于",
-    "aboutDesc": "ServerConsole · 本地优先的多服务器 GPU 监控 / SFTP / 互传工具，数据只经你的本机与你的服务器。",
+    "aboutDesc": "通过 SSH 监控多台服务器的 GPU，管理实验和传输文件。",
     "ghRepo": "GitHub 仓库",
     "issues": "反馈问题",
     "checkUpdate": "检查更新",
@@ -499,7 +496,11 @@
     "updateUpToDate": "已是最新版本。",
     "updateVersion": "有新版本 {{version}} 可用。",
     "updateOpenPage": "打开发布页",
-    "manualUpdateMac": "此 macOS 版本请通过发布页面手动更新。"
+    "manualUpdateMac": "此 macOS 版本请通过发布页面手动更新。",
+    "level_warn": "注意",
+    "level_high": "偏高",
+    "level_crit": "临界",
+    "thresholdHint": "显存使用率达到临界值时触发告警。"
   },
   "relay": {
     "title": "服务器互传（左侧勾选内容，右侧选择落到哪个目录）",
@@ -579,7 +580,8 @@
     "searchPh": "在终端中搜索…",
     "searchPrev": "上一个匹配",
     "searchNext": "下一个匹配",
-    "searchClose": "关闭搜索"
+    "searchClose": "关闭搜索",
+    "resize": "调整终端分屏比例，双击或按回车键平分"
   },
   "viewer": {
     "head": "开头",
@@ -1134,7 +1136,8 @@
     "unavailable": "不可用",
     "failed": "操作失败，请重试",
     "filter": "筛选",
-    "noOwners": "无进程"
+    "noOwners": "无进程",
+    "storageWarning": "设置未能保存，仅在当前窗口生效。"
   },
   "deliveries": {
     "title": "送达记录",

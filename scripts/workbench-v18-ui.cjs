@@ -102,6 +102,33 @@ async function main() {
     await page.getByRole('button', { name: 'Columns', exact: true }).click(); await page.waitForFunction(() => [...document.querySelectorAll('.terminal-split.columns .term-host')].filter((node) => getComputedStyle(node).display !== 'none').length === 2);
     const heights = await page.evaluate(async () => { const values = []; for (let frame = 0; frame < 20; frame++) { await new Promise(requestAnimationFrame); values.push(document.querySelector('.terminal-split').getBoundingClientRect().height); } return values; });
     assert(Math.max(...heights) - Math.min(...heights) < 2, 'split height must not grow through fit feedback');
+    const split = page.locator('.terminal-split:visible'), handle = split.locator('.term-divider');
+    const columns = page.getByRole('button', { name: 'Columns', exact: true });
+    const firstSide = () => split.locator('.term-host:visible').evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().width).sort((a,b) => b-a)[0]);
+    const initial = await firstSide();
+    const bounds = await handle.boundingBox();
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down(); await page.mouse.move(bounds.x + 100, bounds.y + 25, { steps: 5 }); await page.mouse.up();
+    assert(await firstSide() > initial + 75);
+    const ratio = await handle.getAttribute('aria-valuenow');
+    assert.equal(await page.evaluate(() => localStorage.getItem('sc.term.ratio.fake1.columns')), ratio);
+    await page.getByRole('button', { name: 'Rows', exact: true }).click();
+    assert.equal(await handle.getAttribute('aria-orientation'), 'horizontal');
+    await handle.press('ArrowUp'); assert.equal(await handle.getAttribute('aria-valuenow'), '45');
+    await columns.click();
+    assert.equal(await handle.getAttribute('aria-valuenow'), ratio);
+    await page.locator('.nav-server').nth(1).click(); await page.locator('.nav-server').first().click();
+    assert.equal(await handle.getAttribute('aria-valuenow'), ratio);
+    await handle.press('Enter');
+    assert.equal(await handle.getAttribute('aria-valuenow'), '50');
+    assert.equal(await page.evaluate(() => localStorage.getItem('sc.term.ratio.fake1.rows')), '45');
+    assert(Math.abs(await firstSide() - initial) < 1);
+    await page.waitForFunction(() => {
+      const sessions = Object.values(window.__scTerms || {});
+      return sessions.length === 2 && sessions.every((term) => term.dump().includes('SIMULATED DEMO'));
+    });
+    pass('pointer and keyboard split changes persist per orientation and keep terminal output');
     for (let index = 0; index < 2; index++) {
       const host = page.locator('.term-host:visible').nth(index); const termId = await host.getAttribute('data-term-id');
       await host.locator('.xterm-screen').click(); await page.keyboard.type('focus-probe');

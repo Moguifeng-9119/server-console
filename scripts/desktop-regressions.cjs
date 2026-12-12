@@ -61,6 +61,11 @@ async function verify(browser, url) {
         const opaque = panel.getByRole('switch').first();
         await opaque.click({ force: true });
         assert.equal(await page.evaluate(() => document.documentElement.dataset.opaque), 'true');
+        await panel.locator('#settings-tab-monitoring').click();
+        await panel.locator('#monitor-crit').press('End');
+        await panel.locator('#monitor-warn').press('Home');
+        assert.deepEqual(await panel.locator('.threshold-row output').allTextContents(), ['10%', '75%', '100%']);
+        assert.equal(await panel.getByRole('combobox', { name: /Refresh interval.*2/ }).count(), 1);
         await panel.locator('#settings-tab-updates').click();
         await panel.locator('#settings-updates button').first().click();
         await panel.getByText('update offline').waitFor();
@@ -82,6 +87,24 @@ async function verify(browser, url) {
     assert(await page.locator('.sidebar').isHidden());
     assert.equal(await page.evaluate(() => document.documentElement.dataset.opaque), 'true');
     await page.locator('.nav-toggle').click();
+    await page.locator('.sidebar-foot button').last().click();
+    await page.locator('#settings-tab-monitoring').click();
+    assert.deepEqual(await page.locator('.threshold-row output').allTextContents(), ['10%', '75%', '100%']);
+    assert.equal(await page.locator('#monitor-crit').inputValue(), '100');
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'sc.panel.settings.width') throw new DOMException('Full', 'QuotaExceededError');
+        return save.call(this, key, value);
+      };
+    });
+    await page.locator('.sheet-grip').press('ArrowLeft');
+    await page.locator('.toast.warn').filter({ hasText: require('../src/i18n/locales/en.json').shell.storageWarning }).waitFor();
+    assert.equal(await page.locator('.sheet-grip').getAttribute('aria-valuenow'), '700');
+    assert.equal(await page.evaluate(() => localStorage.getItem('sc.panel.settings.width')), '680');
+    console.log('PASS storage quota errors leave the drawer usable and warn about unsaved preferences');
+    await page.keyboard.press('Escape');
+    console.log('PASS monitoring thresholds including 100 percent persist on reload');
     await page.locator('.nav-server').first().click();
     await page.locator('.gpu-card').first().waitFor();
     await page.evaluate(() => window.__fixture.callbacks.onStatus({ id: 'fake1', status: 'online', lane: 'system', laneHealth: { system: { healthy: false } } }));

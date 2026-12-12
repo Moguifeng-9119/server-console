@@ -135,15 +135,15 @@ select {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: -3px;
-  width: 6px;
+  right: 0;
+  width: 8px;
   cursor: col-resize;
   z-index: 20;
-  transition: background-color 0.15s ease;
+  transition: box-shadow 0.15s ease;
 }
 .sidebar-resizer:hover,
 .sidebar-resizer:active {
-  background: var(--accent);
+  box-shadow: inset -2px 0 var(--text-dim);
 }
 .brand {
   padding: var(--pad-card);
@@ -320,16 +320,17 @@ input.mini {
   gap: var(--gap);
 }
 .card {
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   padding: var(--pad-card);
-  cursor: pointer;
-  transition: border-color 0.15s;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+  transition: box-shadow .16s ease, border-color .16s ease;
 }
+/* Keep hit targets stationary when the pointer sits on a card edge. */
 .card:hover {
   border-color: var(--border-strong);
+  box-shadow: var(--shadow);
 }
 .card-head {
   display: flex;
@@ -1821,13 +1822,9 @@ table.proc tbody tr.sel {
 /* 按钮 */
 .btn {
   border-radius: var(--r-md);
-  transition: transform 0.08s ease, background 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease;
 }
 .btn:hover {
   border-color: var(--border-strong);
-}
-.btn:active {
-  transform: translateY(1px);
 }
 .btn.primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
@@ -1894,16 +1891,6 @@ input[type='radio'] {
   accent-color: var(--accent);
 }
 
-/* 卡片与面板：柔和阴影 + hover 浮起 */
-.card {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-}
-.card:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-  box-shadow: var(--shadow);
-}
 .kpi-strip,
 .gpu-card,
 .fm-pane,
@@ -2257,12 +2244,6 @@ a.link:hover {
   height: auto;
 }
 
-/* ============ 适度微交互（v0.9 UI 重构） ============ */
-.card:hover {
-  transform: translateY(-2px);
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow);
-}
 /* 进度条平滑增长 */
 .bar i,
 .td-bar i,
@@ -2273,12 +2254,12 @@ a.link:hover {
 .btn:active,
 .seg button:active,
 .nav-item:active {
-  transform: scale(0.98);
+  filter: brightness(.94);
 }
 .btn,
 .seg button,
 .nav-item {
-  transition: transform 0.08s ease, background 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease;
+  transition: background .13s ease, border-color .13s ease, box-shadow .13s ease;
 }
 /* 抽屉与对话框缓动 */
 .td-drawer {

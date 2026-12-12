@@ -3,7 +3,8 @@ import { Activity, Cpu, FolderOpen, History, Search, Terminal, MemoryStick, List
 import { useStore } from '../state';
 import { useTranslation } from 'react-i18next';
 import type { Server } from '../types';
-import { freeGiB, gpuOwners, matchingGpus, isFreshSample, isFreshGpu, gpuMetricAvailable } from '../resources';
+import { freeGiB, gpuOwners, matchingGpus, displaySample, gpuInterval, isFreshGpu, gpuMetricAvailable } from '../resources';
+import { readPreference, savePreference } from '../telemetry/preferences';
 import { GpuGauge } from './GpuGauge';
 import { Sparkline } from './Sparkline';
 import { queueTerminalCommand, queueFilesPath } from '../workbench-navigation';
@@ -15,7 +16,7 @@ type OpenServer = (id: string, tab?: 'gpu' | 'files' | 'term', gpuIndex?: number
 export function Overview({ onOpen, onHistory }: { onOpen: OpenServer; onHistory: (s: Server) => void }) {
   const { servers, demo, refreshMs, sampleNow } = useStore();
   const { t } = useTranslation();
-  const [homeView, setHomeView] = useState<'resources' | 'experiments'>(() => { try { return localStorage.getItem('sc.homeView') === 'experiments' ? 'experiments' : 'resources'; } catch { return 'resources'; } });
+  const [homeView, setHomeView] = useState<'resources' | 'experiments'>(() => readPreference('sc.homeView') === 'experiments' ? 'experiments' : 'resources');
   const [query, setQuery] = useState('');
   const [minimum, setMinimum] = useState('');
   const [model, setModel] = useState('');
@@ -23,19 +24,26 @@ export function Overview({ onOpen, onHistory }: { onOpen: OpenServer; onHistory:
   const [sort, setSort] = useState('free');
   const min = Math.max(0, Number(minimum) || 0);
   const models = [...new Set(servers.flatMap((s) => s.gpus.map((g) => g.name)))].sort();
-  const isFresh = (s: Server) => isFreshSample(s, demo, refreshMs, sampleNow);
-  const eligible = (s: Server) => isFresh(s) ? matchingGpus(s, min, model, query, sampleNow, refreshMs) : [];
-  const allOnline = servers.filter((s) => s.status === 'online' && isFresh(s));
-  const gpuCount = allOnline.reduce((sum, s) => sum + s.gpus.filter((g) => demo || isFreshGpu(g, refreshMs, sampleNow)).length, 0);
-  const candidates = allOnline.flatMap(eligible);
   const q = query.trim().toLowerCase();
-  const rows = servers.filter((s) => {
-    if (onlineOnly && (s.status !== 'online' || !isFresh(s))) return false;
-    if (min > 0 || model) return eligible(s).length > 0;
-    return !q || [s.name, s.host, s.group, ...s.gpus.map((g) => g.name), ...s.gpus.flatMap((g) => gpuOwners(s, g))].join(' ').toLowerCase().includes(q);
+  const cards = servers.map((base) => {
+    const { server, gpu: fresh } = displaySample(base, demo, refreshMs, sampleNow);
+    const interval = gpuInterval(server, refreshMs);
+    const current = fresh ? server.gpus.filter((g) => demo || isFreshGpu(g, interval, sampleNow)) : [];
+    const matches = matchingGpus(server, min, model, q, sampleNow, refreshMs, demo);
+    const free = matches.map(freeGiB);
+    return { server, matches, current, fresh, maxFree: free.length ? Math.max(...free) : -1 };
   });
-  const maxFree = (s: Server) => s.status === 'online' && isFresh(s) ? Math.max(0, ...s.gpus.filter((g) => isFreshGpu(g, refreshMs, sampleNow)).map(freeGiB).filter(Number.isFinite)) : -1;
-  rows.sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : maxFree(b) - maxFree(a));
+  const allOnline = cards.filter(({ fresh }) => fresh);
+  const gpuCount = allOnline.reduce((sum, card) => sum + card.current.length, 0);
+  const candidates = allOnline.flatMap(({ matches }) => matches);
+  const rows = cards.filter(({ server, current, matches }) => {
+    if (onlineOnly && server.status !== 'online') return false;
+    if (min > 0 || model) return matches.length > 0;
+    if (!q) return true;
+    const owners = server.gpuProcessesAvailable ? current.flatMap((g) => gpuOwners(server, g)) : [];
+    return [server.name, server.host, server.group, ...server.gpus.map((g) => g.name), ...owners].join(' ').toLowerCase().includes(q);
+  });
+  rows.sort((a, b) => sort === 'name' ? a.server.name.localeCompare(b.server.name) : b.maxFree - a.maxFree);
   const reset = () => { setQuery(''); setMinimum(''); setModel(''); setOnlineOnly(false); };
   const metrics = [
     { icon: Activity, value: `${allOnline.length}/${servers.length}`, label: t('workbench.servers') },
@@ -47,7 +55,7 @@ export function Overview({ onOpen, onHistory }: { onOpen: OpenServer; onHistory:
   return <>
     <div className="workbench-heading">
       <h1>{t(homeView === 'resources' ? 'shell.overview' : 'research.views.experiments')}</h1>
-    <div className="home-view-switch">{(['resources', 'experiments'] as const).map((view) => <button className={'btn ' + (homeView === view ? 'on' : '')} aria-pressed={homeView === view} key={view} onClick={() => { setHomeView(view); try { localStorage.setItem('sc.homeView', view); } catch { /* Keep the selected view in this session. */ } }}>{t('research.views.' + view)}</button>)}</div>
+    <div className="home-view-switch">{(['resources', 'experiments'] as const).map((view) => <button className={'btn ' + (homeView === view ? 'on' : '')} aria-pressed={homeView === view} key={view} onClick={() => { setHomeView(view); savePreference('sc.homeView', view); }}>{t('research.views.' + view)}</button>)}</div>
     </div>
     {homeView === 'experiments' ? <Suspense fallback={<p>{t('research.loading')}</p>}><ResearchPane servers={servers} onTerminal={(id, command) => { if (command) queueTerminalCommand(id, command); onOpen(id, 'term'); }} onFiles={(id, directory) => { if (directory) queueFilesPath(id, directory); onOpen(id, 'files'); }} /></Suspense> : <>
     <div className="fleet-summary">{metrics.map(({ icon: Icon, value, label }) => <div className="summary-cell" key={label}><Icon size={17} /><div><strong className="num">{value}</strong><span>{label}</span></div></div>)}</div>
@@ -59,7 +67,7 @@ export function Overview({ onOpen, onHistory }: { onOpen: OpenServer; onHistory:
       <label><input type="checkbox" checked={onlineOnly} onChange={(e) => setOnlineOnly(e.target.checked)} />{t('workbench.onlineOnly')}</label>
     </div>
     <div className="grid resource-grid">
-      {rows.map((s) => <LiveServerCard key={s.id} base={s} min={min} model={model} query={query} onOpen={onOpen} onHistory={onHistory} />)}
+      {rows.map((card) => <LiveServerCard key={card.server.id} card={card} onOpen={onOpen} onHistory={onHistory} />)}
     </div>
     {!rows.length && <div className="empty resource-empty"><Search size={28} /><h3>{t('workbench.noMatch')}</h3><p>{t('workbench.noMatchHint')}</p><button className="btn" onClick={reset}>{t('workbench.reset')}</button></div>}
     <p className="resource-note">{t('workbench.permissionNote')}</p>
@@ -67,16 +75,21 @@ export function Overview({ onOpen, onHistory }: { onOpen: OpenServer; onHistory:
   </>;
 }
 
-function LiveServerCard({ base, min, model, query, onOpen, onHistory }: { base: Server; min: number; model: string; query: string; onOpen: OpenServer; onHistory: (s: Server) => void }) {
-  const s = base;
-  const { demo, refreshMs, sampleNow, colorOf } = useStore();
+type ResourceCard = {
+  server: Server;
+  current: Server['gpus'];
+  matches: Server['gpus'];
+  fresh: boolean;
+  maxFree: number;
+};
+
+function LiveServerCard({ card, onOpen, onHistory }: { card: ResourceCard; onOpen: OpenServer; onHistory: (s: Server) => void }) {
+  const { server: s, matches, current, fresh, maxFree } = card;
+  const { demo, colorOf, tempAlert } = useStore();
   const { t } = useTranslation();
   const online = s.status === 'online';
-  const fresh = isFreshSample(s, demo, refreshMs, sampleNow);
-  const matches = fresh ? matchingGpus(s, min, model, query, sampleNow, refreshMs) : [];
-  const known = s.gpus.filter((g) => isFreshGpu(g, refreshMs, sampleNow) && gpuMetricAvailable(g, 'util'));
+  const known = current.filter((g) => gpuMetricAvailable(g, 'util'));
   const avg = known.length ? known.reduce((sum, g) => sum + g.util, 0) / known.length : null;
-  const available = s.gpus.filter((g) => isFreshGpu(g, refreshMs, sampleNow)).map(freeGiB).filter(Number.isFinite);
   const name = [...new Set(s.gpus.map((g) => g.name.replace(/^NVIDIA /, '')))].join(' / ');
   const health = s.monitoring?.laneHealth as Record<string, { healthy?: boolean }> | undefined;
   const collector = s.monitoring?.mode === 'headless';
@@ -92,9 +105,9 @@ function LiveServerCard({ base, min, model, query, onOpen, onHistory }: { base: 
     </div>
     {collector && !!s.monitoring?.storageError && <div role="status" className="monitor-error">{t('sources.storageError')}</div>}
     {online && degraded && <div role="status" className="monitor-error">{t('features.partialMetrics')}</div>}
-    <div className="resource-kpis"><div><strong className="num">{online && fresh && available.length ? Math.max(...available).toFixed(1) : '—'}<small> GiB</small></strong><span>{t('workbench.largest')}</span></div><div><strong className="num" style={{ color: online && avg != null ? colorOf(avg) : undefined }}>{online && fresh && avg != null ? Math.round(avg) + '%' : '—'}</strong><span>{t('overview.avgUtil')}</span></div><div><strong className="num">{matches.length}</strong><span>{t('workbench.matches')}</span></div></div>
+    <div className="resource-kpis"><div><strong className="num">{maxFree >= 0 ? maxFree.toFixed(1) : '—'}<small> GiB</small></strong><span>{t('workbench.largest')}</span></div><div><strong className="num" style={{ color: online && avg != null ? colorOf(avg) : undefined }}>{online && fresh && avg != null ? Math.round(avg) + '%' : '—'}</strong><span>{t('overview.avgUtil')}</span></div><div><strong className="num">{matches.length}</strong><span>{t('workbench.matches')}</span></div></div>
     <Sparkline values={s.history} color={online ? 'var(--text-dim)' : 'var(--text-faint)'} />
-    <div className="resource-gpus">{s.gpus.map((g) => <GpuGauge key={g.uuid || g.index} id={s.id + ':' + (g.uuid || g.index)} gpu={g} online={online} fresh={fresh && (demo || isFreshGpu(g, refreshMs, sampleNow))} color={colorOf(g.util)} owners={gpuOwners(s, g)} isMatch={matches.some((m) => m.index === g.index)} freeGiBVal={freeGiB(g)} onClick={() => onOpen(s.id, 'gpu', g.index)} />)}</div>
+    <div className="resource-gpus">{s.gpus.map((g) => <GpuGauge key={g.uuid || g.index} id={s.id + ':' + (g.uuid || g.index)} gpu={g} online={online} fresh={current.includes(g)} tempAlert={tempAlert} color={colorOf(g.util)} owners={gpuOwners(s, g)} isMatch={matches.includes(g)} freeGiBVal={freeGiB(g)} onClick={() => onOpen(s.id, 'gpu', g.index)} />)}</div>
     <div className="resource-footer"><span>{collector && t('sources.headless') + ' · '}{demo ? t('workbench.demo') : s.collectedAt ? t('workbench.updated', { time: new Date(s.laneTimestamps?.gpu ?? s.collectedAt).toLocaleTimeString() }) : t('workbench.waiting')}{online && !fresh && !demo && ` · ${t('workbench.stale')}`}{s.monitoring?.effectiveIntervalMs != null && ` · ${s.monitoring.effectiveIntervalMs}ms`}</span><button className="btn mini" onClick={() => onHistory(s)} aria-label={t('history.title', { name: s.name })}><History size={13} />{t('monitor.title')}</button></div>
     <div className="resource-actions"><button className="btn primary" onClick={() => onOpen(s.id, 'gpu')}><Activity size={14} />{t('workbench.inspect')}</button><button className="btn" onClick={() => onOpen(s.id, 'term')}><Terminal size={14} />{t('workbench.terminal')}</button><button className="btn" onClick={() => onOpen(s.id, 'files')}><FolderOpen size={14} />{t('nav.files')}</button></div>
   </article>;

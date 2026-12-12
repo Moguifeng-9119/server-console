@@ -162,7 +162,7 @@
     "invalidMode": "格式錯誤",
     "invalidModeDetail": "許可權程式碼必須為八進位制數字（如 755 或 644）",
     "textUnavailable": "無法作為文字檢視，可下載後開啟",
-    "splitHint": "用方向鍵或拖拽調節面板，Home 恢復等寬",
+    "splitHint": "拖曳或按方向鍵調整寬度，按兩下或按 Enter 平分",
     "confirm": "確認",
     "delete": "刪除",
     "nameLabel": "名稱"
@@ -266,17 +266,14 @@
     "about": "關於",
     "close": "關閉",
     "secOption": "{{s}} 秒",
-    "thresholds": "告警閾值：{{warn}}% / {{high}}% / {{crit}}%",
-    "yellow": "黃",
-    "orange": "橙",
-    "red": "紅",
+    "thresholds": "使用率分級",
     "tempAlertNote": "（GPU 逐卡判定，驅動未上報溫度的卡不參與）",
     "closeAction": "關窗行為",
     "caAsk": "有傳輸時詢問，無傳輸直接退出",
     "caMinimize": "關閉 = 隱藏到托盤（傳輸繼續）",
     "caExit": "直接退出",
-    "webhook": "告警 Webhook（釘釘 / 飛書 / 企微機器人，可選）",
-    "webhookPh": "https://oapi.dingtalk.com/robot/send?access_token=…",
+    "webhook": "警示 Webhook（選填）",
+    "webhookPh": "https://example.com/webhook",
     "webhookSave": "儲存",
     "webhookSaved": "Webhook 已儲存",
     "webhookTest": "測試",
@@ -314,8 +311,8 @@
     "helpDrag": "拖拽檔案到右側面板",
     "helpDragV": "上傳到遠端當前目錄",
     "helpEsc": "Esc（傳輸中心）",
-    "helpEscV": "無活躍傳輸時可關閉抽屜",
-    "aboutDesc": "ServerConsole · 本地優先的多伺服器 GPU 監控 / SFTP / 互傳工具，資料只經你的本機與你的伺服器。",
+    "helpEscV": "關閉面板。進行中的傳輸會繼續。",
+    "aboutDesc": "透過 SSH 監控多台伺服器的 GPU，管理實驗與傳輸檔案。",
     "ghRepo": "GitHub 倉庫",
     "issues": "反饋問題",
     "checkUpdate": "檢查更新",
@@ -351,7 +348,11 @@
     "updateUpToDate": "已是最新版本。",
     "updateVersion": "有新版本 {{version}} 可用。",
     "updateOpenPage": "開啟發布頁",
-    "manualUpdateMac": "此 macOS 版本請透過發行頁面手動更新。"
+    "manualUpdateMac": "此 macOS 版本請透過發行頁面手動更新。",
+    "level_warn": "注意",
+    "level_high": "偏高",
+    "level_crit": "臨界",
+    "thresholdHint": "顯示記憶體使用率達到臨界值時觸發警示。"
   },
   "terminal": {
     "termN": "終端機 {{n}}",
@@ -368,7 +369,8 @@
     "searchPh": "在終端機中搜尋…",
     "searchPrev": "上一個符合",
     "searchNext": "下一個符合",
-    "searchClose": "關閉搜尋"
+    "searchClose": "關閉搜尋",
+    "resize": "調整終端機分割比例，按兩下或按 Enter 平分"
   },
   "serverManager": {
     "title": "伺服器連線",
@@ -480,7 +482,7 @@
     "zombieAlert": "出現殭屍程序（{{name}}）",
     "sigSent": "已傳送 SIG{{signal}} → {{pid}}",
     "killFail": "結束程序 {{pid}} 失敗",
-    "restarting": "正在重啟 {{service}}",
+    "restarting": "已重新啟動 {{service}}",
     "restartFail": "重啟 {{service}} 失敗",
     "procGone": "程序 {{pid}} 不存在",
     "procGoneDetail": "可能已自行退出",
@@ -1134,7 +1136,8 @@
     "unavailable": "無法取得",
     "failed": "操作失敗，請重試",
     "filter": "篩選",
-    "noOwners": "無程序"
+    "noOwners": "無程序",
+    "storageWarning": "無法儲存設定。變更僅套用至目前視窗。"
   },
   "deliveries": {
     "title": "送達記錄",

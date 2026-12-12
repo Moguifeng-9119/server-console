@@ -54,7 +54,12 @@ async function main() {
     await page.locator('.relay-col').first().locator('.rb-bar button').nth(3).click(); await page.locator('.rb-mk input').focus(); await page.keyboard.press('Escape'); assert.equal(await page.locator('.rb-mk').count(), 0); assert.equal(await page.locator('.relay-dialog').count(), 1); pass('folder input handles local Escape');
     await page.screenshot({ path: path.join(out, 'relay-en.png') }); await page.keyboard.press('Escape');
     await page.screenshot({ path: path.join(out, 'files-en.png') });
-    const separator = page.getByRole('separator', { name: /Resize panes/ }); await separator.focus(); const before = await separator.getAttribute('aria-valuenow'); await page.keyboard.press('ArrowRight'); assert(Number(await separator.getAttribute('aria-valuenow')) > Number(before)); pass('pane resize with keyboard');
+    const separator = page.getByRole('separator', { name: require('../src/i18n/locales/en.json').files.splitHint, exact: true });
+    await separator.press('ArrowRight');
+    assert.equal(await separator.getAttribute('aria-valuenow'), '55');
+    await separator.press('Home'); assert.equal(await separator.getAttribute('aria-valuenow'), '20');
+    await separator.press('Enter'); assert.equal(await separator.getAttribute('aria-valuenow'), '50');
+    pass('file panes resize and reset with the keyboard');
     await page.locator('.transfer-entry').click(); await page.waitForSelector('progress'); assert.equal(await page.locator('progress').getAttribute('value'), String(2 * 1024 ** 3)); assert((await page.locator('.td-task').innerText()).includes('Verifying saved prefix')); await page.screenshot({ path: path.join(out, 'transfer-en.png') }); pass('prefix progress visible in collapsed task');
     assert.deepEqual(errors, []); pass('workflow renderer has no uncaught errors');
     await context.close();

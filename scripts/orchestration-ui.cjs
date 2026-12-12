@@ -145,6 +145,22 @@ async function run(browser, url) {
         assert(await btn('1998').isDisabled());
         await page.evaluate(() => window.__jobs.release());
         pass('local Slurm receipts remain readable while the remote query is pending');
+        await btn('2157').waitFor();
+        const card = page.locator('#slurm-jobs');
+        await page.mouse.move(1, 1);
+        const box = await card.boundingBox();
+        assert(box);
+        await page.mouse.move(box.x + 24, box.y + box.height - 1);
+        const positions = await card.evaluate(async (node) => {
+          const samples = [];
+          for (let frame = 0; frame < 10; frame++) {
+            await new Promise(requestAnimationFrame);
+            samples.push(node.querySelector('td button').getBoundingClientRect().top);
+          }
+          return samples;
+        });
+        assert(Math.max(...positions) - Math.min(...positions) < 1);
+        pass('hovering at the edge of a job card leaves its controls stationary');
       }
       await btn(strings.slurm.new).click();
       await drawer.locator('[name=name]').fill('encoder');

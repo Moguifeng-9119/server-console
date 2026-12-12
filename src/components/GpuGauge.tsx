@@ -10,6 +10,7 @@ export interface GpuGaugeProps {
   online: boolean;
   fresh: boolean;
   color: string;
+  tempAlert: number;
   isMatch?: boolean;
   owners?: string[];
   freeGiBVal?: number;
@@ -22,6 +23,7 @@ export function GpuGauge({
   online,
   fresh,
   color,
+  tempAlert,
   isMatch,
   owners = [],
   freeGiBVal,
@@ -47,7 +49,7 @@ export function GpuGauge({
       data-free-gib={isAvailable && freeGiBVal != null && Number.isFinite(freeGiBVal) ? freeGiBVal : undefined}
       onClick={onClick}
       disabled={!isAvailable}
-      title={ownerText}
+      title={isAvailable ? ownerText : t('shell.unavailable')}
       aria-label={`GPU ${gpu.index} · ${t('monitor.util')} ${isAvailable && utilizationKnown ? `${Math.round(gpu.util)}%` : '—'} · ${isAvailable && memoryKnown ? memUsedGiB + ' / ' + memTotalGiB + ' GiB' : '—'} · ${isAvailable ? ownerText : '—'}`}
     >
       <span className="gpu-ring">
@@ -72,7 +74,7 @@ export function GpuGauge({
       <span className="gpu-ring-memory mono">
         {isAvailable && memoryKnown ? `${memUsedGiB} / ${memTotalGiB}` : '—'} GiB
       </span>
-      <span className="gpu-ring-temp">
+      <span className="gpu-ring-temp" style={isAvailable && gpuMetricAvailable(gpu, 'temp') && gpu.temp! >= tempAlert ? { color: 'var(--crit)' } : undefined}>
         {isAvailable && gpuMetricAvailable(gpu, 'temp') ? `${gpu.temp}°C` : '—'}
       </span>
       <span className="resource-owner">

@@ -45,7 +45,6 @@
 .field input:not([type=checkbox]):not([type=radio]), .field select { min-width: 0; max-width: 100%; }
 .help-list .e { flex-wrap: wrap; overflow-wrap: anywhere; }
 .help-list .e b { width: auto; max-width: 100%; }
-.threshold-label { min-width: 34px; }
 .tabs, .cfg-banner, .import-bar, .fm-toolbar, .fm-pane-head, .relay-col-head { flex-wrap: wrap; }
 .fm-toolbar input.mini { min-width: 0; flex-basis: 180px; }
 .fm-pane-wrap { min-width: 0; }

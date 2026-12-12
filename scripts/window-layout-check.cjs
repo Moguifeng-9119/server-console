@@ -25,13 +25,14 @@ async function checkOverflow(page, selector, label) {
   const failures = await page.locator(selector).evaluateAll((nodes) => nodes.filter((n) => n.clientWidth && n.scrollWidth > n.clientWidth + 2).map((n) => ({ tag: n.className, width: n.clientWidth, scrollWidth: n.scrollWidth })));
   assert.deepEqual(failures, [], label + ' must not overflow horizontally');
 }
-async function settings(page, locale, label) {
+async function settings(page, locale, label, narrow) {
   await page.locator('.sidebar-foot .btn').last().click();
   await page.waitForSelector('.settings-drawer');
+  if (narrow) await page.locator('.settings-drawer .sheet-grip').press('Home');
   await checkBounds(page, '.settings-drawer h3 button', label);
-  for (const section of ['appearance', 'monitoring', 'security', 'workflow', 'activity']) {
+  for (const section of ['appearance', 'monitoring', 'security', 'workflow', 'activity', 'mobile', 'updates']) {
     await page.locator('#settings-tab-' + section).click();
-    await checkOverflow(page, '.settings-drawer,.settings-pane,.settings-pane .seg,.settings-tabs', label + ' settings ' + section);
+    await checkOverflow(page, '.settings-drawer,.settings-pane,.settings-pane .seg,.settings-tabs,.settings-tabs button', label + ' settings ' + section);
   }
   await page.locator('.settings-drawer h3').getByRole('button', { name: locale.settings.close, exact: true }).click();
   assert.equal(await page.locator('.settings-drawer').count(), 0, 'Settings close button must be clickable');
@@ -83,8 +84,8 @@ async function browserChecks() {
           }
           const label = `${language} ${size.width}x${size.height} sidebar=${sidebar}`;
           await checkBounds(page, '.topbar button', label);
-          await checkOverflow(page, '.topbar,.content,.sidebar-foot', label);
-          await settings(page, locale, label); await transfer(page, label);
+          await checkOverflow(page, '.topbar,.content,.sidebar,.sidebar-foot', label);
+          await settings(page, locale, label, sidebar === 480); await transfer(page, label);
           await page.locator('.nav-files').first().click(); await page.waitForSelector('.fm-table');
           await checkOverflow(page, '.fm,.fm-toolbar,.fm-panes', label + ' files');
           await page.locator('.fm-pane').last().locator('input[type=checkbox]').first().check();

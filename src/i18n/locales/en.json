@@ -207,7 +207,7 @@
     "invalidMode": "Invalid permissions",
     "invalidModeDetail": "Permissions must be octal digits (e.g. 755 or 644)",
     "textUnavailable": "Cannot display as text; download to open locally",
-    "splitHint": "Resize panes with arrow keys or drag; Home resets to equal widths",
+    "splitHint": "Drag or use arrow keys to resize. Double-click or press Enter for equal widths.",
     "confirm": "Confirm",
     "delete": "Delete",
     "nameLabel": "Name"
@@ -295,7 +295,7 @@
     "zombieAlert": "Zombie process detected ({{name}})",
     "sigSent": "SIG{{signal}} sent → {{pid}}",
     "killFail": "Failed to kill process {{pid}}",
-    "restarting": "Restarting {{service}}",
+    "restarting": "Restarted {{service}}",
     "restartFail": "Failed to restart {{service}}",
     "procGone": "Process {{pid}} not found",
     "procGoneDetail": "It may have exited on its own",
@@ -405,10 +405,7 @@
     "language": "Language",
     "refresh": "Refresh interval: {{s}}s",
     "secOption": "{{s}} s",
-    "thresholds": "Alert thresholds: {{warn}}% / {{high}}% / {{crit}}%",
-    "yellow": "Yellow",
-    "orange": "Orange",
-    "red": "Red",
+    "thresholds": "Usage levels",
     "alertsEnabled": "Enable alerts (each new anomaly notifies once)",
     "tempAlert": "Temperature alert threshold: ≥ {{v}}°C",
     "tempAlertNote": "(per-GPU; cards without a reported temp are skipped)",
@@ -416,8 +413,8 @@
     "caAsk": "Ask when transfers are active, else quit",
     "caMinimize": "Close = hide to tray (transfers continue)",
     "caExit": "Quit immediately",
-    "webhook": "Alert webhook (DingTalk / Feishu / WeCom bot, optional)",
-    "webhookPh": "https://oapi.dingtalk.com/robot/send?access_token=…",
+    "webhook": "Alert webhook (optional)",
+    "webhookPh": "https://example.com/webhook",
     "webhookSave": "Save",
     "webhookSaved": "Webhook saved",
     "webhookTest": "Test",
@@ -460,9 +457,9 @@
     "helpDrag": "Drag files onto the right pane",
     "helpDragV": "Upload to the remote current directory",
     "helpEsc": "Esc (transfer center)",
-    "helpEscV": "Close the drawer when no transfers are active",
+    "helpEscV": "Close the drawer. Active transfers continue.",
     "about": "About",
-    "aboutDesc": "Local-first multi-server GPU monitoring / SFTP / transfer tool. Data only touches your machine and your servers.",
+    "aboutDesc": "Monitor GPUs, manage experiments and transfer files over SSH.",
     "ghRepo": "GitHub repo",
     "issues": "Report an issue",
     "checkUpdate": "Check for updates",
@@ -499,7 +496,11 @@
     "updateUpToDate": "You are on the latest version.",
     "updateVersion": "Version {{version}} is available.",
     "updateOpenPage": "Open releases page",
-    "manualUpdateMac": "This macOS build uses manual updates from the release page."
+    "manualUpdateMac": "This macOS build uses manual updates from the release page.",
+    "level_warn": "Elevated",
+    "level_high": "High",
+    "level_crit": "Critical",
+    "thresholdHint": "The critical level also triggers the GPU memory alert."
   },
   "relay": {
     "title": "Server relay (pick source content on the left, target directory on the right)",
@@ -579,7 +580,8 @@
     "searchPh": "Search in terminal…",
     "searchPrev": "Previous match",
     "searchNext": "Next match",
-    "searchClose": "Close search"
+    "searchClose": "Close search",
+    "resize": "Resize terminal panes. Double-click or press Enter to split evenly."
   },
   "viewer": {
     "head": "Head",
@@ -1134,7 +1136,8 @@
     "unavailable": "Unavailable",
     "failed": "Action failed. Try again.",
     "filter": "Filters",
-    "noOwners": "No processes"
+    "noOwners": "No processes",
+    "storageWarning": "Settings could not be saved. Changes apply to this window only."
   },
   "deliveries": {
     "title": "Deliveries",

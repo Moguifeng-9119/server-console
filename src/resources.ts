@@ -1,6 +1,10 @@
 import type { Gpu, Server } from './types';
 
 type SampleLike = { collectedAt?: number; laneTimestamps?: Partial<Record<string, number | undefined>> } & Pick<Partial<Server>, 'status' | 'name' | 'host' | 'group' | 'processes' | 'monitoring'>;
+type ResourceSample = Pick<Server, 'name' | 'host' | 'group' | 'status' | 'processes' | 'gpus' | 'gpuProcessesAvailable' | 'monitoring' | 'collectedAt' | 'laneTimestamps'>;
+export function gpuInterval(server: SampleLike, refreshMs: number) {
+  return Math.max(refreshMs, server.monitoring?.effectiveIntervalMs || 0);
+}
 
 /** 指标在该 GPU 上可用（驱动有上报）；unavailableMetrics 中的为未知，占位 0 不算真实读数 */
 export function gpuMetricAvailable(gpu: Gpu, metric: keyof Gpu | string): boolean {
@@ -34,10 +38,11 @@ export function isFreshSample(
   lane?: string,
 ): boolean {
   if (demo) return true;
-  const effective = server.monitoring?.mode === 'headless' ? server.monitoring.effectiveIntervalMs || 0 : 0;
-  const laneWindow = Math.max(8000, refreshMs * 8, effective * 3);
-  const overallWindow = Math.max(45000, refreshMs * 12);
   const key = lane ?? 'gpu';
+  const collector = server.monitoring?.mode === 'headless' ? server.monitoring.effectiveIntervalMs || 0 : 0;
+  const interval = key === 'gpu' && !collector ? gpuInterval(server, refreshMs) : refreshMs;
+  const laneWindow = Math.max(8000, interval * 8, collector * 3);
+  const overallWindow = Math.max(45000, refreshMs * 12);
   const health = server.monitoring?.laneHealth as Record<string, { healthy?: boolean }> | undefined;
   if (health?.[key]?.healthy === false || health?.legacy?.healthy === false) return false;
   if (server.laneTimestamps) {
@@ -47,29 +52,32 @@ export function isFreshSample(
   return !!server.collectedAt && now - server.collectedAt < overallWindow;
 }
 
-export function gpuOwners(server: Server, gpu: Gpu) {
+export function gpuOwners(server: Pick<Server, 'gpuProcessesAvailable' | 'processes'>, gpu: Gpu) {
   if (server.gpuProcessesAvailable === false) return ['?'];
   return [...new Set(gpu.procs.map((p) => p.user || server.processes.find((item) => item.pid === p.pid)?.user || '?'))];
 }
 
 export function matchingGpus(
-  server: Server,
+  server: ResourceSample,
   minGiB: number,
   model: string,
   query: string,
   now = Date.now(),
   refreshMs = 2000,
+  demo = false,
 ): Gpu[] {
-  if (server.status !== 'online' || !isFreshSample(server, false, refreshMs, now)) return [];
+  if (server.status !== 'online' || !isFreshSample(server, demo, refreshMs, now)) return [];
+  const interval = gpuInterval(server, refreshMs);
   const q = query.trim().toLowerCase();
+  const matchOwners = q && isFreshSample(server, demo, refreshMs, now, 'processes') && server.gpuProcessesAvailable !== false;
   return server.gpus.filter((gpu) =>
-    isFreshGpu(gpu, refreshMs, now)
+    (demo || isFreshGpu(gpu, interval, now))
     && gpu.memTotal > 0
     && gpuMetricAvailable(gpu, 'memTotal')
     && gpuMetricAvailable(gpu, 'memUsed')
     && freeGiB(gpu) >= Math.max(0, minGiB)
     && (!model || gpu.name === model)
-    && (!q || [server.name, server.host, server.group, gpu.name, ...gpuOwners(server, gpu)].join(' ').toLowerCase().includes(q)));
+    && (!q || [server.name, server.host, server.group, gpu.name, ...(matchOwners ? gpuOwners(server, gpu) : [])].join(' ').toLowerCase().includes(q)));
 }
 
 /** Use independent sampling clocks when a fresh GPU update carries old system or process data. */
@@ -78,8 +86,8 @@ export function displaySample(server: Server, demo: boolean, refreshMs: number, 
   const system = online && isFreshSample(server, demo, refreshMs, now, 'system');
   const processes = online && isFreshSample(server, demo, refreshMs, now, 'processes');
   const owners = processes && server.gpuProcessesAvailable !== false;
-  const interval = Math.max(refreshMs, server.monitoring?.effectiveIntervalMs || 0);
-  const gpu = online && isFreshSample(server, demo, interval, now, 'gpu');
+  const interval = gpuInterval(server, refreshMs);
+  const gpu = online && isFreshSample(server, demo, refreshMs, now, 'gpu');
   const gpus = server.gpus.map((g) => {
     const current = gpu && (demo || isFreshGpu(g, interval, now));
     const invalid = (field: string) => !current || !gpuMetricAvailable(g, field);

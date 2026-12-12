@@ -1,11 +1,32 @@
+import { drawerMax, drawerMin, drawerWidths, historyRanges, inRange, isSessionNames, refreshIntervals, sidebarLimits, splitLimits } from './preferences';
+
 // Only presentation preferences belong in a configuration backup. Session output,
 // commands, authentication and arbitrary storage keys are deliberately excluded.
+const toggle = (value: string) => value === '0' || value === '1';
+const numeric = (value: string, limits: { min: number; max: number }) =>
+  /^\d+$/.test(value) && inRange(Number(value), limits);
 const preferenceValidators: Record<string, (value: string) => boolean> = {
   'sc.theme.user': (v) => ['light', 'dark', 'system'].includes(v),
   'sc.density.user': (v) => ['compact', 'comfy', 'default'].includes(v),
   'sc.lang': (v) => ['en', 'zh-CN', 'zh-TW', 'de', 'es', 'fr', 'ja', 'ko', 'pt-BR', 'ru'].includes(v),
-  'sc.refreshMs': (v) => ['200', '500', '1000', '2000', '5000', '10000'].includes(v),
+  'sc.refreshMs': (v) => refreshIntervals.some((interval) => String(interval) === v),
+  'sc.opaque': toggle,
+  'sc.navHidden': toggle,
+  'sc.sidebar.w': (v) => numeric(v, sidebarLimits),
+  'sc.fm.split': (v) => numeric(v, splitLimits),
+  'sc.history.range': (v) => historyRanges.some((interval) => String(interval) === v),
+  'sc.gpu.matrix': (v) => v === 'true' || v === 'false',
+  'sc.homeView': (v) => v === 'resources' || v === 'experiments',
 };
+for (const id of Object.keys(drawerWidths) as Array<keyof typeof drawerWidths>) {
+  preferenceValidators['sc.panel.' + id + '.width'] = (value) => numeric(value, { min: drawerMin(id), max: drawerMax });
+}
+function preferenceValidator(key: string) {
+  if (Object.prototype.hasOwnProperty.call(preferenceValidators, key)) return preferenceValidators[key];
+  if (/^sc\.term\.layout\.[\w-]{1,120}$/.test(key)) return (v: string) => ['single', 'columns', 'rows'].includes(v);
+  if (/^sc\.term\.ratio\.[\w-]{1,120}\.(columns|rows)$/.test(key)) return (v: string) => numeric(v, splitLimits);
+  if (/^sc\.term\.names\.[\w-]{1,120}$/.test(key)) return (v: string) => isSessionNames(JSON.parse(v));
+}
 type StorageAccess = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 
 export function validatePresentationBackup(value: unknown): Record<string, string> {
@@ -16,14 +37,9 @@ export function validatePresentationBackup(value: unknown): Record<string, strin
   const result: Record<string, string> = {};
   for (const [key, text] of entries) {
     if (typeof text !== 'string' || text.length > 32768) throw new Error('Invalid presentation preference');
-    const validator = Object.prototype.hasOwnProperty.call(preferenceValidators, key) ? preferenceValidators[key] : undefined;
-    if (validator) { if (!validator(text)) throw new Error('Invalid preference: ' + key); result[key] = text; continue; }
-    if (/^sc\.term\.layout\.[\w-]{1,120}$/.test(key)) {
-      if (!['single', 'columns', 'rows'].includes(text)) throw new Error('Invalid terminal layout');
-    } else if (/^sc\.term\.names\.[\w-]{1,120}$/.test(key)) {
-      const names: unknown = JSON.parse(text);
-      if (!names || typeof names !== 'object' || Array.isArray(names) || Object.entries(names).length > 100 || Object.entries(names).some(([id, name]) => !/^[\w-]{1,120}$/.test(id) || typeof name !== 'string' || name.length > 80)) throw new Error('Invalid terminal names');
-    } else throw new Error('Unsupported presentation preference: ' + key);
+    const validator = preferenceValidator(key);
+    if (!validator) throw new Error('Unsupported presentation preference: ' + key);
+    if (!validator(text)) throw new Error('Invalid preference: ' + key);
     result[key] = text;
   }
   return result;
@@ -33,7 +49,7 @@ export function exportPresentationBackup(storage: StorageAccess): Record<string,
   const values: Record<string, string> = {};
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
-    if (key && (Object.prototype.hasOwnProperty.call(preferenceValidators, key) || /^sc\.term\.(layout|names)\.[\w-]{1,120}$/.test(key))) {
+    if (key && preferenceValidator(key)) {
       const value = storage.getItem(key); if (value !== null) values[key] = value;
     }
   }

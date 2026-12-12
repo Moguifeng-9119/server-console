@@ -16,10 +16,18 @@ describe('complete locale contracts', () => {
     it(`${file} has complete keys, text and interpolation tokens`, () => {
       const target = load(file);
       expect(Object.keys(target).sort()).toEqual(Object.keys(base).sort());
+      if (file !== 'en.json') {
+        for (const key of ['nav.overview', 'palette.openOverview', 'palette.openParallel', 'palette.openTransfers',
+          'palette.openSettings', 'palette.toggleTheme', 'state.killFail', 'state.restartFail', 'settings.saveSnippets',
+          'serverManager.confirmDel', 'terminal.resize']) {
+          expect(target[key], key).not.toBe(base[key]);
+        }
+      }
       for (const [key, text] of Object.entries(target)) {
         expect(text.trim(), key).not.toBe('');
         expect(text.match(/\{\{[^{}]+\}\}/g)?.sort() || [], key).toEqual(base[key].match(/\{\{[^{}]+\}\}/g)?.sort() || []);
-        expect(text, key).not.toMatch(/987650\d+|�|&quot;/);
+        expect(text.match(/https?:\/\/\S+/g) || [], key).toEqual(base[key].match(/https?:\/\/\S+/g) || []);
+        expect(text, key).not.toMatch(/987650\d+|�|&quot;|\^ [a-z] [a-z]\b|\s_\s|%s\b/);
       }
     });
   }

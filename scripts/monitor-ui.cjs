@@ -27,9 +27,28 @@ async function main() {
       }});
     });
     await page.goto(`http://127.0.0.1:${server.address().port}`); await emitSamples(page);
-    assert.equal(await page.locator('.gpu-ring svg').count(),2); pass('each GPU has a utilization ring');
+    await page.waitForFunction(() => document.querySelectorAll('.gpu-ring svg').length === 2); pass('each GPU has a utilization ring');
     await page.screenshot({path:path.join(output,'overview-en.png')});
-    await page.locator('.resource-gpu').first().click(); await page.waitForSelector('.gpu-card[data-focused]'); pass('ring click opens and highlights its GPU');
+    await page.evaluate(() => {
+      const now = Date.now();
+      window.__fixture.callbacks.onSnapshot({
+        id: 'fake1', status: 'online', collectedAt: now, laneTimestamps: { gpu: now, system: now, processes: now - 120000 },
+        gpus: [{ index: 0, name: 'NVIDIA H100', util: 34, memUsed: 4000, memTotal: 81920, temp: 90, power: 100,
+          fan: null, procs: [{ pid: 1, user: 'expired-user', name: 'python', memMb: 20 }] }],
+        processes: [], cpuUsage: 25, memUsed: 2, memTotal: 8, loadAvg: [0, 0, 0],
+      });
+    });
+    const card = page.locator('.resource-card').filter({ hasText: 'Demo training' });
+    const hot = card.locator('.gpu-ring-temp').filter({ hasText: '90°C' });
+    await hot.waitFor();
+    assert.equal(await hot.evaluate((node) => node.style.color), 'var(--crit)');
+    assert.equal(await card.locator('.resource-owner').innerText(), require('../src/i18n/locales/en.json').shell.unavailable);
+    const search = page.locator('.resource-search input');
+    await search.fill('expired-user'); await page.locator('.resource-empty').waitFor();
+    assert.equal(await page.locator('.resource-card').count(), 0);
+    await search.fill('');
+    pass('temperature warning is independent of utilization and stale owners are neither displayed nor searchable');
+    await card.locator('.resource-gpu').click(); await page.waitForSelector('.gpu-card[data-focused]'); pass('ring click opens and highlights its GPU');
     await page.locator('.nav-server').nth(1).locator('..').locator('.dot').click();
     assert.equal(await page.locator('.nav-server').nth(1).getAttribute('aria-current'),'page'); pass('server status-dot click switches with one click');
     await page.evaluate(()=>window.__fixture.callbacks.onSnapshot({id:'fake1',status:'online',collectedAt:Date.now()-120000,gpus:[{index:0,name:'NVIDIA H100',util:50,memUsed:1000,memTotal:81920,temp:50,power:100,procs:[]}],processes:[],cpuUsage:25,memUsed:2,memTotal:8,loadAvg:[0,0,0]}));

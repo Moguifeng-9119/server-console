@@ -7,6 +7,7 @@ import { api } from '../api';
 import type { ProcessItem, Server } from '../types';
 import { ContextMenu } from './ContextMenu';
 import { HistoryPanel } from './HistoryPanel';
+import { readPreference, savePreference } from '../telemetry/preferences';
 import { useLiveServer } from '../telemetry/store';
 
 const GpuProcessDrawer = lazy(() => import('./GpuProcessDrawer'));
@@ -49,24 +50,17 @@ function KpiStrip({ s, system, processes }: { s: Server; system: boolean; proces
 }
 
 function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: (pid: number, x: number, y: number) => void; focusGpuIndex?: number; actionable: boolean }) {
-  const { colorOf } = useStoreControls();
+  const { colorOf, tempAlert } = useStoreControls();
   const { t } = useTranslation();
   const [inspect, setInspect] = useState(false);
-  const [matrix, setMatrix] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('sc.gpu.matrix');
-      return saved === null ? s.gpus.length >= 4 : saved === 'true';
-    } catch {
-      return s.gpus.length >= 4;
-    }
+  const [matrix, setMatrix] = useState(() => {
+    const saved = readPreference('sc.gpu.matrix');
+    return saved === 'true' || (saved !== 'false' && s.gpus.length >= 4);
   });
 
   const toggleMatrix = () => {
-    setMatrix((prev) => {
-      const next = !prev;
-      localStorage.setItem('sc.gpu.matrix', String(next));
-      return next;
-    });
+    setMatrix(!matrix);
+    savePreference('sc.gpu.matrix', String(!matrix));
   };
 
   return (
@@ -88,7 +82,7 @@ function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: 
           <div className="gpu-card" key={g.index} data-gpu-index={g.index} data-focused={g.index === focusGpuIndex || undefined}>
             <div className="h">
               <span className="idx">GPU {g.index}</span>
-              <span className="nm">{gpuOwners(s, g).join(', ') || t('workbench.noProcesses')}</span>
+              <span className="nm">{s.gpuProcessesAvailable === false ? t('shell.unavailable') : gpuOwners(s, g).join(', ') || t('workbench.noProcesses')}</span>
             </div>
 
             <div className="metric-line">
@@ -114,7 +108,7 @@ function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: 
             <div className="gpu-free"><strong className="num">{Number.isFinite(freeGiB(g)) ? freeGiB(g).toFixed(1) + ' GiB' : t('gpu.na')}</strong><span>{t('workbench.freeMemory')}</span></div>
             <div className="metrics">
               <div>
-                {t('gpu.temp')}<b style={g.temp == null ? undefined : { color: colorOf(g.temp) }}>{g.temp == null ? t('gpu.na') : `${g.temp}°C`}</b>
+                {t('gpu.temp')}<b style={g.temp != null && g.temp >= tempAlert ? { color: 'var(--crit)' } : undefined}>{g.temp == null ? t('gpu.na') : `${g.temp}°C`}</b>
               </div>
               <div>
                 {t('gpu.power')}<b>{g.power == null ? t('gpu.na') : `${g.power} W`}</b>
@@ -140,7 +134,7 @@ function GpuList({ s, onMenu, focusGpuIndex, actionable }: { s: Server; onMenu: 
                   </span>
                   <span title={p.name}>{p.user || s.processes.find((item) => item.pid === p.pid)?.user || p.name}</span>
                   <span className="mono" style={{ marginLeft: 'auto' }}>
-                    {(p.memMb / 1024).toFixed(1)} GiB
+                    {Number.isFinite(p.memMb) ? (p.memMb / 1024).toFixed(1) + ' GiB' : t('gpu.na')}
                   </span><button className="btn mini proc-action" disabled={!actionable} aria-label={t('ctx.proc', { pid: p.pid })} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMenu(p.pid, r.left, r.bottom); }}>⋯</button>
                 </div>
               ))}

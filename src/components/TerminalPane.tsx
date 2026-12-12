@@ -4,10 +4,17 @@ import { api } from '../api';
 import { useStoreControls } from '../state';
 import { useTranslation } from 'react-i18next';
 import type { TerminalSessionInfo } from '../types';
+import { inRange, readPreference, readSessionNames, savePreference, splitLimits } from '../telemetry/preferences';
+import { PaneSeparator } from './PaneSeparator';
 import { takeTerminalCommand } from '../workbench-navigation';
 import './workcenter.css';
 
 type TerminalDebug = { dbg: { dataEvents: number; wrote: number }; dump: () => string };
+type Layout = 'single' | 'columns' | 'rows';
+function loadRatio(key: string) {
+  const value = Number(readPreference(key));
+  return inRange(value, splitLimits) ? value : splitLimits.initial;
+}
 const debugWindow = window as unknown as { __scTerm?: TerminalDebug; __scTerms?: Record<string, TerminalDebug> };
 
 // Terminal ownership is independent of the selected monitoring/file page.
@@ -163,7 +170,8 @@ export function TerminalPane({
       replayReady = true;
       readyCallback.current?.(termId);
 
-      term.onData((data) => void a.terminalWrite(termId, data));
+      const reportFailure = (reason: unknown) => { if (!disposed) setError(String(reason)); };
+      term.onData((data) => void a.terminalWrite(termId, data).catch(reportFailure));
 
       // ===== 复制/粘贴（Windows 习惯） =====
       const copySelection = () => {
@@ -209,13 +217,20 @@ export function TerminalPane({
       host.addEventListener('contextmenu', contextMenu);
       offList.push(() => host.removeEventListener('contextmenu', contextMenu));
 
+      let lastSize = '';
       const onResize = () => {
         if (!term || !fit || disposed || !activeRef.current) return;
         // display:none 时 offsetWidth/Height 为 0，跳过避免 xterm 崩溃
         if (host.offsetWidth === 0 || host.offsetHeight === 0) return;
         try {
           fit.fit();
-          void a.terminalResize(termId, term.cols, term.rows);
+          const size = term.cols + 'x' + term.rows;
+          if (lastSize === size) return;
+          lastSize = size;
+          void a.terminalResize(termId, term.cols, term.rows).catch((reason) => {
+            if (lastSize !== size) return;
+            lastSize = ''; reportFailure(reason);
+          });
         } catch {
           /* noop */
         }
@@ -230,11 +245,19 @@ export function TerminalPane({
         onResize();
         if (!selectedRef.current) return;
         const focused = document.activeElement;
+        if (!force && (focused?.closest('[role="dialog"]') || focused?.matches('[role="separator"]'))) return;
         if (!force && focused?.matches('input,textarea,select,[contenteditable="true"]') && !focused.classList.contains('xterm-helper-textarea')) return;
         term?.focus();
         debugWindow.__scTerm = debugWindow.__scTerms?.[termId];
       };
-      host.addEventListener('mousedown', () => { selectedRef.current = true; selectCallback.current?.(); activateRef.current?.(true); });
+      const selectOnPress = (event: MouseEvent) => {
+        if (event.target instanceof Element && event.target.closest('.term-search-bar')) return;
+        selectedRef.current = true;
+        selectCallback.current?.();
+        activateRef.current?.(true);
+      };
+      host.addEventListener('mousedown', selectOnPress);
+      offList.push(() => host.removeEventListener('mousedown', selectOnPress));
 
       // e2e 测试钩子：canvas 渲染下 DOM 读不到文本，暴露缓冲区读取器
       debugWindow.__scTerms ||= {};
@@ -331,9 +354,18 @@ export function TerminalSessions({ serverId, visible }: { serverId: string; visi
   const [creating, setCreating] = useState(false);
   const revision = useRef(0);
   const mounted = useRef(false);
-  const [layout, setLayout] = useState<'single' | 'columns' | 'rows'>(() => { try { const value = localStorage.getItem('sc.term.layout.' + serverId); return value === 'columns' || value === 'rows' ? value : 'single'; } catch { return 'single'; } });
-  const [names, setNames] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem('sc.term.names.' + serverId) || '{}'); } catch { return {}; } });
+  const [layout, setLayout] = useState<Layout>(() => {
+    const value = readPreference('sc.term.layout.' + serverId);
+    return value === 'columns' || value === 'rows' ? value : 'single';
+  });
+  const splitPrefix = 'sc.term.ratio.' + serverId + '.';
+  const [ratios, setRatios] = useState(() => ({
+    columns: loadRatio(splitPrefix + 'columns'), rows: loadRatio(splitPrefix + 'rows'),
+  }));
+  const ratio = layout === 'single' ? splitLimits.initial : ratios[layout];
+  const [names, setNames] = useState(() => readSessionNames(readPreference('sc.term.names.' + serverId)));
   const [renaming, setRenaming] = useState(''), [draftName, setDraftName] = useState('');
+  const renamingRef = useRef(renaming); renamingRef.current = renaming;
   const [tmux, setTmux] = useState<{ available: boolean; sessions: Array<{ name: string; windows: number; attached: number }> } | null>(null);
   const [tmuxBusy, setTmuxBusy] = useState(false), [tmuxSelected, setTmuxSelected] = useState('');
   const [commandRevision, setCommandRevision] = useState(0);
@@ -363,8 +395,18 @@ export function TerminalSessions({ serverId, visible }: { serverId: string; visi
       return next.length === previous.length && next.every((id, index) => id === previous[index]) ? previous : next;
     });
   }, [sessions, layout, active]);
-  const changeLayout = (next: typeof layout) => { setLayout(next); try { localStorage.setItem('sc.term.layout.' + serverId, next); } catch { /* layout stays available for this session */ } };
-  const rename = () => { const value = draftName.trim().slice(0, 80); const next = { ...names }; if (value) next[renaming] = value; else delete next[renaming]; setNames(next); setRenaming(''); try { localStorage.setItem('sc.term.names.' + serverId, JSON.stringify(next)); } catch { /* keep in memory */ } };
+  const changeLayout = (next: Layout) => {
+    setLayout(next);
+    savePreference('sc.term.layout.' + serverId, next);
+  };
+  const rename = () => {
+    const value = draftName.trim().slice(0, 80);
+    const next = Object.fromEntries(sessions.filter((s) => names[s.termId]).map((s) => [s.termId, names[s.termId]]));
+    if (value) next[renaming] = value;
+    else delete next[renaming];
+    setNames(next); setRenaming('');
+    savePreference('sc.term.names.' + serverId, JSON.stringify(next));
+  };
   const flushCommand = (termId: string) => { const command = pendingWrites.current.get(termId); if (!command || !visibleRef.current || !ready.current.has(termId) || !api) return; pendingWrites.current.delete(termId); void api.terminalWrite(termId, command + '\r').catch((error) => pushToast({ level: 'error', title: t('terminal.openFail'), detail: String(error) })); };
   const terminalReady = (termId: string) => { ready.current.add(termId); flushCommand(termId); };
   useEffect(() => { const listener = (event: Event) => { if ((event as CustomEvent<{ serverId: string }>).detail?.serverId === serverId) setCommandRevision((n) => n + 1); }; window.addEventListener('sc:terminal-command', listener); return () => window.removeEventListener('sc:terminal-command', listener); }, [serverId]);
@@ -394,6 +436,9 @@ export function TerminalSessions({ serverId, visible }: { serverId: string; visi
     void refresh();
     const offSessions = api.onTerminalSessions((list) => { ++revision.current; applySessions(list); });
     const offClosed = api.onTerminalClosed(({ termId }) => {
+      ready.current.delete(termId);
+      pendingWrites.current.delete(termId);
+      if (renamingRef.current === termId) setRenaming('');
       refresh();
       setActive((a) => (a === termId ? '' : a));
     });
@@ -498,11 +543,16 @@ export function TerminalSessions({ serverId, visible }: { serverId: string; visi
       </div>
       {renaming && <form className="terminal-search" onSubmit={(e) => { e.preventDefault(); rename(); }}><input autoFocus aria-label={label('rename', 'Rename')} maxLength={80} value={draftName} onChange={(e) => setDraftName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(''); }} /><button className="btn mini">{label('save', 'Save')}</button><button className="btn mini" type="button" onClick={() => setRenaming('')}>{t('settings.close')}</button></form>}
       {tmux && <div className="terminal-search"><span>{tmux.available ? label('tmuxSessions', 'Remote tmux sessions') : label('tmuxUnavailable', 'tmux is not installed')}</span>{tmux.sessions.length ? <><select aria-label={label('tmuxSessions', 'Remote tmux sessions')} value={tmuxSelected} onChange={(e) => setTmuxSelected(e.target.value)}>{tmux.sessions.map((session) => <option key={session.name} value={session.name}>{session.name} · {session.windows}</option>)}</select><button className="btn mini" disabled={tmuxBusy || creating} onClick={() => void attachTmux()}>{label('attach', 'Attach')}</button></> : tmux.available && <span>{label('noSessions', 'No sessions')}</span>}<button className="btn mini" onClick={() => setTmux(null)}>{t('settings.close')}</button></div>}
-      <div className={`terminal-split ${layout}`}>{sessions.map((s) => (
+      <div className={`terminal-split ${layout}`} data-split-container
+        style={{ '--term-first': ratio + 'fr', '--term-second': (100 - ratio) + 'fr' } as React.CSSProperties}>
+        {layout !== 'single' && <PaneSeparator key={layout} className="term-divider" label={t('terminal.resize')}
+          storageKey={splitPrefix + layout} value={ratio} {...splitLimits} percent horizontal={layout === 'rows'}
+          onChange={(value) => setRatios((previous) => ({ ...previous, [layout]: value }))} />}
+        {sessions.map((s) => (
             <TerminalPane
               key={s.termId}
               termId={s.termId}
-              gridPosition={layout === 'single' ? 0 : splitIds.indexOf(s.termId)}
+              gridPosition={layout === 'single' ? 0 : splitIds.indexOf(s.termId) * 2}
               active={visible && (layout === 'single' ? s.termId === active : splitIds.includes(s.termId))}
               selected={visible && s.termId === active}
               onSelect={() => selectSession(s.termId)}

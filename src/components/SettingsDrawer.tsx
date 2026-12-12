@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useStore, type Density, type ThemeMode } from '../state';
 import { useTranslation } from 'react-i18next';
 import { Activity, Clock3, Download, Moon, Monitor, Settings, Shield, Smartphone, Sun, Workflow } from 'lucide-react';
+import { alertTemperature, refreshIntervals, savePreference, thresholdLimits } from '../telemetry/preferences';
 import { Drawer } from './Drawer';
 import { CredentialStatus } from './CredentialStatus';
 import { LANGUAGES, changeLanguage } from '../i18n';
@@ -32,6 +33,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     refresh,
   } = useStore();
   const { t, i18n } = useTranslation();
+  const seconds = (ms: number) => (ms / 1000).toLocaleString(i18n.language);
   const [selectedLanguage, setSelectedLanguage] = useState(i18n.language);
   const languageRequest = useRef(0);
   const languagePending = useRef(false);
@@ -199,63 +201,37 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             <input type="checkbox" role="switch" checked={opaque} onChange={(event) => {
               const enabled = event.target.checked;
               document.documentElement.dataset.opaque = String(enabled);
-              localStorage.setItem('sc.opaque', enabled ? '1' : '0'); setOpaque(enabled);
+              savePreference('sc.opaque', enabled ? '1' : '0'); setOpaque(enabled);
             }} />
           </label>
         </div>
         </section>}
         {section === 'monitoring' && <section className="settings-pane" id="settings-monitoring" aria-labelledby="settings-tab-monitoring">
         <div className="field">
-          <label>{t('settings.refresh', { s: refreshMs / 1000 })}</label>
-          <select className="mini" aria-label={t('settings.refresh')} value={refreshMs} onChange={(e) => setRefreshMs(Number(e.target.value))}>
-            {[200, 500, 1000, 2000, 5000, 10000].map((v) => (
+          <label htmlFor="monitor-interval">{t('settings.refresh', { s: seconds(refreshMs) })}</label>
+          <select className="mini" id="monitor-interval" value={refreshMs} onChange={(e) => setRefreshMs(Number(e.target.value))}>
+            {refreshIntervals.map((v) => (
               <option key={v} value={v}>
-                {t('settings.secOption', { s: v / 1000 })}
+                {t('settings.secOption', { s: seconds(v) })}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="field">
-          <label>
-            {t('settings.thresholds', {...thresholds})}
-          </label>
-          <div className="row">
-            <span className="mono threshold-label" style={{ color: 'var(--warn)' }}>
-              {t('settings.yellow')}
-            </span>
-            <input
-              type="range"
-              min={10}
-              max={thresholds.high - 1}
-              aria-label={t('settings.yellow')} value={thresholds.warn}
-              onChange={(e) => setThresholds({ ...thresholds, warn: Number(e.target.value) })}
-            />
-          </div>
-          <div className="row">
-            <span className="mono threshold-label" style={{ color: 'var(--high)' }}>
-              {t('settings.orange')}
-            </span>
-            <input
-              type="range"
-              min={thresholds.warn + 1}
-              max={thresholds.crit - 1}
-              aria-label={t('settings.orange')} value={thresholds.high}
-              onChange={(e) => setThresholds({ ...thresholds, high: Number(e.target.value) })}
-            />
-          </div>
-          <div className="row">
-            <span className="mono threshold-label" style={{ color: 'var(--crit)' }}>
-              {t('settings.red')}
-            </span>
-            <input
-              type="range"
-              min={thresholds.high + 1}
-              max={100}
-              aria-label={t('settings.red')} value={thresholds.crit}
-              onChange={(e) => setThresholds({ ...thresholds, crit: Number(e.target.value) })}
-            />
-          </div>
+        <div className="field threshold-control" role="group" aria-labelledby="monitor-thresholds">
+          <strong id="monitor-thresholds">{t('settings.thresholds')}</strong>
+          {(['warn', 'high', 'crit'] as const).map((key) => {
+            const min = key === 'warn' ? thresholdLimits.min : thresholds[key === 'high' ? 'warn' : 'high'] + 1;
+            const max = key === 'crit' ? thresholdLimits.max : thresholds[key === 'high' ? 'crit' : 'high'] - 1;
+            const id = 'monitor-' + key;
+            return <div className="threshold-row" key={key}>
+              <label htmlFor={id} style={{ color: 'var(--' + key + ')' }}>{t('settings.level_' + key)}</label>
+              <input id={id} type="range" min={min} max={max} value={thresholds[key]} aria-valuetext={thresholds[key] + '%'}
+                onChange={(e) => setThresholds({ ...thresholds, [key]: e.target.valueAsNumber })} />
+              <output className="num" htmlFor={id}>{thresholds[key]}%</output>
+            </div>;
+          })}
+          <p className="note">{t('settings.thresholdHint')}</p>
         </div>
 
         <div className="field">
@@ -272,8 +248,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           <div className="row">
             <input
               type="range"
-              min={50}
-              max={110}
+              min={alertTemperature.min}
+              max={alertTemperature.max}
               aria-label={t('settings.tempAlert', {v: tempAlert})} value={tempAlert}
               style={{ flex: 1 }}
               onChange={(e) => setTempAlert(Number(e.target.value))}

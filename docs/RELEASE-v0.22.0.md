@@ -13,6 +13,12 @@ Edit files, inspect long logs and run a sequence of training jobs from one works
 - In **Slurm**, preview a script before submission. Track queued, running and
   completed jobs separately. Confirm the job's identity before asking Slurm
   to cancel an individual job owned by your account.
+- Drag a terminal divider or focus it and use the arrow keys. Each server
+  remembers separate sizes for rows and columns. Press Enter to reset a split.
+
+Card buttons stay in place when the pointer crosses an edge. Temperature
+warnings use the configured temperature limit. Expired process data no
+longer shows up as a current owner in search or on a GPU card.
 
 The app also preserves damaged local records for recovery. An unreadable or
 newer data file stays protected against writes. File sync now applies nested

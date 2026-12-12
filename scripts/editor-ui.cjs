@@ -50,7 +50,7 @@ async function run(browser, url) {
   const errors = [];
   for (const locale of ['en', 'zh-CN', 'zh-TW', 'fr', 'de', 'es', 'ja', 'ko', 'pt-BR', 'ru']) {
     const page = await browser.newPage({ viewport: { width: 1320, height: 800 }, locale, reducedMotion: 'reduce' });
-    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('pageerror', (e) => errors.push(locale + ': ' + e.message));
     page.on('console', (m) => {
       if (m.type() === 'error' || m.text().includes('Could not create web worker')) errors.push(m.text().slice(0, 180));
     });
@@ -61,6 +61,11 @@ async function run(browser, url) {
     const btn = (name) => drawer.getByRole('button', { name, exact: true });
     const bar = page.locator('.find-bar');
     const lines = page.locator('.code-stage .view-lines').first();
+    let releaseWorker;
+    const holdWorker = new Promise((resolve) => { releaseWorker = resolve; });
+    if (locale === 'en') {
+      await page.route('**/editor.worker-*.js', async (route) => { await holdWorker; await route.continue(); });
+    }
     const fits = () => drawer.evaluate((root) => [root, ...root.querySelectorAll('.viewer-dlg,.sheet-header,.editor-footer,.find-bar,.code-toolbar,.editor-view-tools,.log-controls,.log-hits')].filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.className));
     try {
       await page.addInitScript(installFixture, locale); await page.addInitScript(fixtures);
@@ -75,8 +80,19 @@ async function run(browser, url) {
       await lines.filter({ hasText: /batch:\s*48/ }).waitFor();
       if (locale === 'en') {
         await page.screenshot({ path: path.join(out, 'yaml.png') });
+        // Hold the first worker download until three in-flight comparisons
+        // have been discarded. A late response must not read disposed models.
+        for (let i = 0; i < 3; i++) {
+          await btn(strings.features.reviewChanges).click();
+          await page.locator('.monaco-diff-editor').waitFor();
+          await btn(strings.serverManager.edit).click();
+        }
+        releaseWorker();
         await btn(strings.features.reviewChanges).click();
         await page.locator('.monaco-diff-editor .modified .view-lines').filter({ hasText: /batch:\s*48/ }).first().waitFor();
+        await page.locator('.monaco-diff-editor .line-insert').first().waitFor({ state: 'attached' });
+        assert.deepEqual(errors, []);
+        pass('cancelling comparisons during worker startup preserves the draft and the next diff');
         await page.screenshot({ path: path.join(out, 'diff.png') });
         await btn(strings.textViewer.saveToServer).click();
         await btn(strings.editor.compare).click();
@@ -133,7 +149,7 @@ async function run(browser, url) {
       pass(locale + ' narrow editor and log reader');
     } catch (error) {
       console.error(errors); await page.screenshot({ path: path.join(out, locale + '-failure.png') }); throw error;
-    } finally { await page.close(); }
+    } finally { releaseWorker(); await page.close(); }
   }
   assert.deepEqual(errors, []);
   fs.writeFileSync(path.join(out, 'receipt.json'), JSON.stringify({ checks, errors }, null, 2));

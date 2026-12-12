@@ -5,10 +5,10 @@ import { api } from '../api';
 import { useStoreControls } from '../state';
 import type { HistoryResult, Server } from '../types';
 import type { WorkbenchEvent } from '../workbench-types';
+import { historyRanges as ranges, readPreference, savePreference } from '../telemetry/preferences';
 import { historyCsv, summarizeHistory, downloadText, seriesColors, seriesDashes } from '../telemetry/history-view';
 import './workcenter.css';
 
-const ranges = [1800000, 3600000, 43200000, 86400000, 604800000];
 const rangeKeys = ['halfHour', 'hour', 'halfDay', 'day', 'week'];
 function demoHistory(s: Server, rangeMs: number, metric: string): HistoryResult {
   const end = Date.now(), start = end - rangeMs, stepMs = rangeMs <= 1800000 ? 5000 : rangeMs <= 3600000 ? 10000 : rangeMs <= 43200000 ? 60000 : rangeMs <= 86400000 ? 120000 : 900000;
@@ -25,7 +25,7 @@ function demoHistory(s: Server, rangeMs: number, metric: string): HistoryResult 
 export function HistoryPanel({ s }: { s: Server }) {
   const { demo } = useStoreControls();
   const { t, i18n } = useTranslation();
-  const [rangeMs, setRange] = useState(() => { try { const saved = Number(localStorage.getItem('sc.history.range')); return ranges.includes(saved) ? saved : ranges[0]; } catch { return ranges[0]; } });
+  const [rangeMs, setRange] = useState(() => { const saved = Number(readPreference('sc.history.range')); return ranges.includes(saved) ? saved : ranges[0]; });
   const [device, setDevice] = useState('all'), [metric, setMetric] = useState('util');
   const [comparisons, setComparisons] = useState<string[]>([]), [endValue, setEndValue] = useState('');
   const [series, setSeries] = useState<Array<{ id: string; label: string; data: HistoryResult }>>([]);
@@ -94,7 +94,7 @@ export function HistoryPanel({ s }: { s: Server }) {
   const timestamp = (at: number, full = false) => new Date(at).toLocaleString(i18n.language, full ? { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' } : rangeMs >= 43200000 ? { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
   const localDate = (at: number) => { const date = new Date(at); return new Date(at - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
   const rangeTitle = ranges.includes(rangeMs) ? t('monitor.' + rangeKeys[ranges.indexOf(rangeMs)]) : label('customRange', 'Custom range');
-  const setWindow = (value: number) => { setRange(value); setHover(null); try { localStorage.setItem('sc.history.range', String(value)); } catch { /* keep current range in memory */ } };
+  const setWindow = (value: number) => { setRange(value); setHover(null); savePreference('sc.history.range', String(value)); };
   const chartAt = (event: React.PointerEvent<SVGSVGElement>) => { const rect = event.currentTarget.getBoundingClientRect(); return startAt + Math.max(0, Math.min(1, ((event.clientX - rect.left) / rect.width * 960 - 70) / 868)) * windowMs; };
   const metricTitle = (m: string) => t('monitor.' + m, { defaultValue: label(m, m) });
   const visibleEvents = events.filter((event) => event.at >= startAt && event.at <= endAt).slice(0, 100);

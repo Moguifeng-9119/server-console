@@ -61,7 +61,7 @@ async function emitSamples(page) {
   // without changing the action timeout or any response-time assertions.
   await page.waitForFunction(() => !!window.__fixture?.callbacks.onSnapshot, undefined, { polling: 50, timeout: 30000 });
   await page.evaluate(() => ['fake1', 'fake2'].forEach((id, i) => window.__fixture.callbacks.onSnapshot({
-    id, status: 'online', gpus: [{ index: 0, name: 'NVIDIA H100', util: i ? 45 : 0, memUsed: i ? 22000 : 4000, memTotal: 81920, temp: 42, power: 100, fan: null, procs: [{ pid: 12345, name: 'python', mem: 2048 }] }],
+    id, status: 'online', gpus: [{ index: 0, name: 'NVIDIA H100', util: i ? 45 : 0, memUsed: i ? 22000 : 4000, memTotal: 81920, temp: 42, power: 100, fan: null, procs: [{ pid: 12345, name: 'python', memMb: 2048 }] }],
     processes: [{ pid: 12345, user: 'demo', cpu: 15, mem: 2, rssMb: 2048, state: 'S', started: '12:00', command: 'python demo_train.py', gpu: 0, gpuIndices: [0] }], cpuCores: 16, cpuUsage: 20, loadAvg: [0, 0, 0], memUsed: 2, memTotal: 64, swapUsed: 0, swapTotal: 0, collectedAt: Date.now(),
   })));
 }

@@ -13,21 +13,15 @@ import { api, isElectron } from './api';
 import i18n, { initializationWarning } from './i18n';
 import { appendSample, normalizeHistory } from './history';
 import { telemetryStore } from './telemetry/store';
-import { gpuMetricAvailable, isFreshGpu, isFreshSample } from './resources';
+import { gpuInterval, gpuMetricAvailable, isFreshGpu, isFreshSample } from './resources';
+import { alertTemperature, inRange, isThresholds, readPreference, refreshIntervals, savePreference, type Thresholds } from './telemetry/preferences';
 import { settlePresentationImport } from './telemetry/config-backup';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type Density = 'compact' | 'default' | 'comfy';
-export interface Thresholds {
-  warn: number;
-  high: number;
-  crit: number;
-}
-
-// localStorage 读取兜底：坏值/缺失一律回退默认（设置只在用户改动时写入，读到的一定是自己存的）
 function loadPref<T>(key: string, fallback: T, isValid: (v: unknown) => boolean): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = readPreference(key);
     if (raw == null) return fallback;
     const v = JSON.parse(raw);
     return isValid(v) ? (v as T) : fallback;
@@ -35,16 +29,6 @@ function loadPref<T>(key: string, fallback: T, isValid: (v: unknown) => boolean)
     return fallback;
   }
 }
-const isThresholds = (v: unknown): boolean => {
-  const t = v as Thresholds;
-  return (
-    !!t &&
-    [t.warn, t.high, t.crit].every((n) => Number.isFinite(n) && n > 0 && n < 100) &&
-    t.warn < t.high &&
-    t.high < t.crit
-  );
-};
-
 type NewServer = Partial<ServerConfig> & { password?: string; passphrase?: string };
 
 export interface AddResult {
@@ -89,7 +73,7 @@ interface Store {
 }
 
 const Ctx = createContext<Store | null>(null);
-type Controls = Pick<Store, 'configs' | 'pushToast' | 'demo' | 'refreshMs' | 'colorOf' | 'kill' | 'restartService'>;
+type Controls = Pick<Store, 'configs' | 'pushToast' | 'demo' | 'refreshMs' | 'tempAlert' | 'colorOf' | 'kill' | 'restartService'>;
 const ControlsCtx = createContext<Controls | null>(null);
 
 function nowTime() {
@@ -110,24 +94,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [snaps, setSnaps] = useState<Record<string, SnapshotPayload>>({});
   const [histories, setHistories] = useState<Record<string, HistoryPoint[]>>({});
   const [theme, setTheme] = useState<ThemeMode>(() => {
-    const v = localStorage.getItem('sc.theme.user');
+    const v = readPreference('sc.theme.user');
     return v === 'light' || v === 'dark' || v === 'system' ? v : 'light';
   });
   const [density, setDensity] = useState<Density>(() => {
-    const v = localStorage.getItem('sc.density.user');
+    const v = readPreference('sc.density.user');
     return v === 'compact' || v === 'comfy' || v === 'default' ? v : 'default';
   });
   const [thresholds, setThresholdsState] = useState<Thresholds>(() =>
     loadPref('sc.thresholds', { warn: 50, high: 75, crit: 90 }, isThresholds),
   );
   const [refreshMs, setRefreshMsState] = useState<number>(() =>
-    loadPref('sc.refreshMs', 2000, (v) => [200, 500, 1000, 2000, 5000, 10000].includes(Number(v))),
+    loadPref('sc.refreshMs', 2000, (v) => typeof v === 'number' && refreshIntervals.includes(v)),
   );
   const [alertsEnabled, setAlertsEnabledState] = useState<boolean>(() =>
     loadPref('sc.alertsEnabled', true, (v) => typeof v === 'boolean'),
   );
   const [tempAlert, setTempAlertState] = useState<number>(() =>
-    loadPref('sc.tempAlert', 85, (v) => Number.isFinite(v) && Number(v) >= 40 && Number(v) <= 120),
+    loadPref('sc.tempAlert', 85, (v) => inRange(v, alertTemperature)),
   );
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [alertRecords, setAlertRecords] = useState<AlertRecord[]>([]);
@@ -157,29 +141,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // 仅在用户主动切换时记忆，避免启动时把默认值写成“脏偏好”
   const selectTheme = useCallback((t: ThemeMode) => {
     setTheme(t);
-    localStorage.setItem('sc.theme.user', t);
+    savePreference('sc.theme.user', t);
   }, []);
   const selectDensity = useCallback((d: Density) => {
     setDensity(d);
-    localStorage.setItem('sc.density.user', d);
+    savePreference('sc.density.user', d);
   }, []);
 
   // 设置持久化：与主题/密度同策略，只信自己写入的值
   const setThresholds = useCallback((t: Thresholds) => {
+    if (!isThresholds(t)) return;
     setThresholdsState(t);
-    localStorage.setItem('sc.thresholds', JSON.stringify(t));
+    savePreference('sc.thresholds', JSON.stringify(t));
   }, []);
   const setRefreshMs = useCallback((n: number) => {
+    if (!refreshIntervals.includes(n)) return;
     setRefreshMsState(n);
-    localStorage.setItem('sc.refreshMs', JSON.stringify(n));
+    savePreference('sc.refreshMs', JSON.stringify(n));
   }, []);
   const setAlertsEnabled = useCallback((b: boolean) => {
     setAlertsEnabledState(b);
-    localStorage.setItem('sc.alertsEnabled', JSON.stringify(b));
+    savePreference('sc.alertsEnabled', JSON.stringify(b));
   }, []);
   const setTempAlert = useCallback((n: number) => {
+    if (!inRange(n, alertTemperature)) return;
     setTempAlertState(n);
-    localStorage.setItem('sc.tempAlert', JSON.stringify(n));
+    savePreference('sc.tempAlert', JSON.stringify(n));
   }, []);
 
   const pushToast = useCallback((t: Omit<Toast, 'id'>) => {
@@ -187,6 +174,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => [...prev.slice(-1), { ...t, id }]);
     setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 4500);
   }, []);
+
+  useEffect(() => {
+    let lastWarning = 0;
+    const warn = () => {
+      if (Date.now() - lastWarning < 4500) return;
+      lastWarning = Date.now();
+      pushToast({ level: 'warn', title: i18n.t('shell.storageWarning') });
+    };
+    window.addEventListener('sc:preference-write-failed', warn);
+    return () => window.removeEventListener('sc:preference-write-failed', warn);
+  }, [pushToast]);
 
   useEffect(() => {
     if (initializationWarning && !languageWarningShown.current) {
@@ -437,7 +435,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (values.includes(true) || (values.includes(null) && knownAlerts.current.has(key))) keys.add(key);
       };
       const fresh = isFreshSample(s, demo, refreshMs, sampleNow);
-      const valid = (gpu: Server['gpus'][number]) => fresh && (demo || isFreshGpu(gpu, refreshMs, sampleNow));
+      const interval = gpuInterval(s, refreshMs);
+      const valid = (gpu: Server['gpus'][number]) => fresh && (demo || isFreshGpu(gpu, interval, sampleNow));
       assess('temp', fresh ? s.gpus.map((gpu) => valid(gpu) && gpuMetricAvailable(gpu, 'temp') ? gpu.temp! >= tempAlert : null) : [null]);
       assess('vram', fresh ? s.gpus.map((gpu) => valid(gpu) && gpu.memTotal > 0 && gpuMetricAvailable(gpu, 'memTotal') && gpuMetricAvailable(gpu, 'memUsed')
         ? gpu.memUsed / gpu.memTotal * 100 >= thresholds.crit : null) : [null]);
@@ -502,12 +501,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const action = signal === 'KILL' ? 'kill -9' : 'kill -15';
       if (!demo) {
         if (!api) return;
+        const failed = (detail?: string) => {
+          pushToast({ level: 'error', title: i18n.t('state.killFail', { pid }), detail });
+          logAudit({ server: s?.name ?? serverId, action, target: String(pid), result: 'failed' });
+        };
         api.kill(serverId, pid, signal, expectedStartTicks).then((res) => {
-          if (!res.ok) {
-            pushToast({ level: 'error', title: i18n.t('state.killFail', { pid }), detail: res.error });
-            logAudit({ server: s?.name ?? serverId, action, target: String(pid), result: 'failed' });
-            return;
-          }
+          if (!res.ok) return failed(res.error);
           pushToast({ level: 'info', title: i18n.t('state.sigSent', { signal, pid }), detail: s?.name ?? '' });
           logAudit({
             server: s?.name ?? serverId,
@@ -515,7 +514,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             target: `${pid} ${target?.command.slice(0, 40) ?? ''}`,
             result: 'ok',
           });
-        });
+        }, (error) => failed(String(error)));
         return;
       }
       if (!s || !target) {
@@ -542,7 +541,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         else pushToast({ level: 'error', title: i18n.t('state.restartFail', { service }), detail });
       };
       if (!demo && api) {
-        api.restartService(serverId, service).then((res) => (res.ok ? log('ok') : log('failed', res.error)));
+        api.restartService(serverId, service).then(
+          (res) => res.ok ? log('ok') : log('failed', res.error),
+          (error) => log('failed', String(error)),
+        );
         return;
       }
       if (!s) return;
@@ -630,8 +632,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  const controls = useMemo<Controls>(() => ({ configs, pushToast, demo, refreshMs, colorOf, kill, restartService }),
-    [configs, pushToast, demo, refreshMs, colorOf, kill, restartService]);
+  const controls = useMemo<Controls>(() => ({ configs, pushToast, demo, refreshMs, tempAlert, colorOf, kill, restartService }),
+    [configs, pushToast, demo, refreshMs, tempAlert, colorOf, kill, restartService]);
   return <Ctx.Provider value={value}><ControlsCtx.Provider value={controls}>{children}</ControlsCtx.Provider></Ctx.Provider>;
 }
 

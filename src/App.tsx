@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, useRef, useCallback } fro
 import { ArrowUpDown, Search, Bell, PanelLeft, LayoutGrid, SquareTerminal, PanelsTopLeft, FolderOpen, Settings, Import, ServerCog } from 'lucide-react';
 import { useStore } from './state';
 import { useTranslation } from 'react-i18next';
-import { isFreshSample, isFreshGpu, gpuMetricAvailable } from './resources';
+import { gpuInterval, isFreshSample, isFreshGpu, gpuMetricAvailable } from './resources';
 import { api } from './api';
 import type { Server } from './types';
 import { AlertCenter } from './components/AlertCenter';
@@ -19,6 +19,8 @@ import { TransferDrawer } from './components/TransferDrawer';
 import { HistoryDialog } from './components/HistoryDialog';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
 import { queueTerminalCommand, queueFilesPath } from './workbench-navigation';
+import { PaneSeparator } from './components/PaneSeparator';
+import { inRange, readPreference, savePreference, sidebarLimits } from './telemetry/preferences';
 import { useTransfers } from './transfers';
 import type { SetStateAction } from 'react';
 
@@ -33,7 +35,7 @@ const LS_VIEW = 'sc.view';
 // 恢复上次页面：只在结构合法时采用，服务器已被删除则由下方 effect 兜底回总览
 function loadView(): { kind: 'overview' } | { kind: 'parallel' } | { kind: 'workcenter' } | { kind: 'server'; id: string; tab: ServerTab } {
   try {
-    const raw = JSON.parse(localStorage.getItem(LS_VIEW) || 'null');
+    const raw = JSON.parse(readPreference(LS_VIEW) || 'null');
     if (raw && raw.kind === 'parallel') {
       return { kind: 'parallel' };
     }
@@ -51,7 +53,7 @@ function loadView(): { kind: 'overview' } | { kind: 'parallel' } | { kind: 'work
 
 export default function App() {
   const { pushToast, servers, theme, setTheme, toasts, dismissToast, alertRecords, demo, configs, configsReady, sampleNow, refreshMs } = useStore();
-  const [navHidden, setNavHidden] = useState(() => localStorage.getItem('sc.navHidden') === '1');
+  const [navHidden, setNavHidden] = useState(() => readPreference('sc.navHidden') === '1');
   const { t } = useTranslation();
   const tClose = t('settings.close');
   const tf = useTransfers();
@@ -79,7 +81,7 @@ export default function App() {
 
   // 页面/标签持久化
   useEffect(() => {
-    localStorage.setItem(LS_VIEW, JSON.stringify(view));
+    savePreference(LS_VIEW, JSON.stringify(view));
     if (view.kind === 'server') serverTabs.current[view.id] = view.tab;
   }, [view]);
   useEffect(() => { const update = () => { void api?.setMonitoringHidden?.(document.hidden); }; update(); document.addEventListener('visibilitychange', update); return () => document.removeEventListener('visibilitychange', update); }, []);
@@ -120,6 +122,8 @@ export default function App() {
   // Ctrl+K 命令面板
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented || e.altKey || e.shiftKey) return;
+      if (e.target instanceof Element && e.target.closest('.xterm')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (document.querySelector('[data-unsaved="true"]')) { window.dispatchEvent(new Event('sc:blocked-navigation')); return; }
@@ -131,6 +135,7 @@ export default function App() {
   }, []);
   // Each server remembers its selected tab for this app window.
   const openServer = useCallback((id: string, tab?: ServerTab, gpuIndex?: number) => {
+    if (document.querySelector('[data-unsaved="true"]')) { window.dispatchEvent(new Event('sc:blocked-navigation')); return; }
     setGpuFocus(gpuIndex == null ? null : { serverId: id, index: gpuIndex });
     setView((v) => ({
       kind: 'server',
@@ -175,37 +180,15 @@ export default function App() {
   const current = view.kind === 'server' ? servers.find((s) => s.id === view.id) : undefined;
 
   // 侧栏可拖拽宽度调节（范围 180px - 480px，默认 224px）
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('sc.sidebar.w'));
-      return Number.isFinite(saved) && saved >= 180 && saved <= 480 ? saved : 224;
-    } catch {
-      return 224;
-    }
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(readPreference('sc.sidebar.w'));
+    return inRange(saved, sidebarLimits) ? saved : sidebarLimits.initial;
   });
-
-  const onSidebarResizerMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = sidebarWidth;
-    const onMove = (ev: MouseEvent) => {
-      const next = Math.max(180, Math.min(480, startW + (ev.clientX - startX)));
-      setSidebarWidth(next);
-    };
-    const onUp = (ev: MouseEvent) => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      const finalW = Math.max(180, Math.min(480, startW + (ev.clientX - startX)));
-      localStorage.setItem('sc.sidebar.w', String(finalW));
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
 
   // 侧栏分组：只要有服务器带分组信息就启用分区；折叠状态持久化
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
     try {
-      return new Set<string>(JSON.parse(localStorage.getItem('sc.groups.collapsed') || '[]'));
+      return new Set<string>(JSON.parse(readPreference('sc.groups.collapsed') || '[]'));
     } catch {
       return new Set();
     }
@@ -215,7 +198,7 @@ export default function App() {
       const n = new Set(prev);
       if (n.has(key)) n.delete(key);
       else n.add(key);
-      localStorage.setItem('sc.groups.collapsed', JSON.stringify([...n]));
+      savePreference('sc.groups.collapsed', JSON.stringify([...n]));
       return n;
     });
   const hasGroups = servers.some((s) => (s.group || '').trim() !== '');
@@ -231,7 +214,8 @@ export default function App() {
   }, [servers, t]);
 
   const renderServerItem = (s: Server) => {
-    const known = s.gpus.filter((gpu) => gpuMetricAvailable(gpu, 'util') && (demo || isFreshGpu(gpu, refreshMs, sampleNow)));
+    const interval = gpuInterval(s, refreshMs);
+    const known = s.gpus.filter((gpu) => gpuMetricAvailable(gpu, 'util') && (demo || isFreshGpu(gpu, interval, sampleNow)));
     const avg = known.length ? known.reduce((a, g) => a + g.util, 0) / known.length : null;
     return (
       <div
@@ -312,21 +296,14 @@ export default function App() {
             <Settings size={16} />{t('nav.settings')}
           </button>
         </div>
-        <div
-          className="sidebar-resizer"
-          role="separator" aria-label={t('workbench.sidebarWidth')} aria-orientation="vertical" aria-valuenow={sidebarWidth} aria-valuemin={180} aria-valuemax={480} tabIndex={0} onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const next = Math.max(180, Math.min(480, sidebarWidth + (e.key === 'ArrowRight' ? 16 : -16))); setSidebarWidth(next); localStorage.setItem('sc.sidebar.w', String(next)); } }}
-          onMouseDown={onSidebarResizerMouseDown}
-          onDoubleClick={() => {
-            setSidebarWidth(224);
-            localStorage.setItem('sc.sidebar.w', '224');
-          }}
-        />
+        <PaneSeparator className="sidebar-resizer" label={t('workbench.sidebarWidth')} storageKey="sc.sidebar.w"
+          value={sidebarWidth} {...sidebarLimits} onChange={setSidebarWidth} step={16} />
       </aside>
 
       <main className="main">
         <header className="topbar">
           <button className="nav-toggle" aria-label={t('shell.sidebar')} title={t('shell.sidebar')} aria-expanded={!navHidden} aria-controls="server-sidebar"
-            onClick={() => { setNavHidden(!navHidden); localStorage.setItem('sc.navHidden', navHidden ? '0' : '1'); }}><PanelLeft size={17} /></button>
+            onClick={() => { setNavHidden(!navHidden); savePreference('sc.navHidden', navHidden ? '0' : '1'); }}><PanelLeft size={17} /></button>
           <span className="title">{view.kind === 'overview' ? t('nav.overview') : view.kind === 'parallel' ? t('nav.parallel') : view.kind === 'workcenter' ? t('nav.workcenter', '任务') : current?.name}</span>
           {demo && (
             <button className="btn demo-switch" onClick={() => setManagerOpen(true)}>

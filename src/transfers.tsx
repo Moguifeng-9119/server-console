@@ -12,7 +12,10 @@ import {
 import { api } from './api';
 import type { FileEntry, TransferItem } from './types';
 
-const HIST_WINDOW = 60_000; // 瞬时速度曲线保留近 60s
+import { readPreference, savePreference } from './telemetry/preferences';
+
+const HIST_WINDOW = 60_000;
+
 const LS_CONC = 'sc.tf.concurrency';
 const LS_OPTS = 'sc.tf.opts';
 const LS_LIMIT = 'sc.tf.limit';
@@ -75,7 +78,7 @@ function beep() {
 
 function loadOpts() {
   try {
-    return { notifyDone: true, notifyFail: true, sound: true, ...(JSON.parse(localStorage.getItem(LS_OPTS) || '{}') as Record<string, boolean>) };
+    return { notifyDone: true, notifyFail: true, sound: true, ...(JSON.parse(readPreference(LS_OPTS) || '{}') as Record<string, boolean>) };
   } catch {
     return { notifyDone: true, notifyFail: true, sound: true };
   }
@@ -86,12 +89,12 @@ export function TransferProvider({ children }: { children: ReactNode }) {
   const [actionError, setActionError] = useState('');
   const loading = useRef<Map<string, TransferItem> | null>(null);
   const [concurrency, setConcurrencyState] = useState<number>(() => {
-    const n = Number(localStorage.getItem(LS_CONC));
-    return n >= 1 && n <= 15 ? n : 15;
+    const n = Number(readPreference(LS_CONC));
+    return Number.isInteger(n) && n >= 1 && n <= 15 ? n : 15;
   });
   const [notifyOpts, setNotifyOptsState] = useState(loadOpts);
   const [limitMB, setLimitMBState] = useState<number>(() => {
-    const n = Number(localStorage.getItem(LS_LIMIT));
+    const n = Number(readPreference(LS_LIMIT));
     return Number.isFinite(n) && n >= 0 ? n : 0;
   });
   const speedHist = useRef<Record<string, number[]>>([] as unknown as Record<string, number[]>);
@@ -217,21 +220,21 @@ export function TransferProvider({ children }: { children: ReactNode }) {
   const setConcurrency = useCallback((n: number) => {
     const v = Math.max(1, Math.min(15, Math.round(n)));
     setConcurrencyState(v);
-    localStorage.setItem(LS_CONC, String(v));
+    savePreference(LS_CONC, String(v));
     api?.transferConcurrency(v);
   }, []);
 
   const setLimitMB = useCallback((n: number) => {
     const v = Math.max(0, Math.round(n));
     setLimitMBState(v);
-    localStorage.setItem(LS_LIMIT, String(v));
+    savePreference(LS_LIMIT, String(v));
     api?.transferOptions({ limitBytes: v * 1024 * 1024 });
   }, []);
 
   const setNotifyOpts = useCallback((o: Partial<{ notifyDone: boolean; notifyFail: boolean; sound: boolean }>) => {
     setNotifyOptsState((prev) => {
       const next = { ...prev, ...o };
-      localStorage.setItem(LS_OPTS, JSON.stringify(next));
+      savePreference(LS_OPTS, JSON.stringify(next));
       api?.transferOptions({ notifyDone: next.notifyDone, notifyFail: next.notifyFail });
       return next;
     });

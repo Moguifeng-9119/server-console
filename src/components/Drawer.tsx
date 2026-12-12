@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Maximize2, Minimize2, X, type LucideIcon } from 'lucide-react';
+import { drawerMax, drawerMin, drawerWidths as widths, readPreference } from '../telemetry/preferences';
+import { PaneSeparator } from './PaneSeparator';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 type Props = {
@@ -12,12 +14,9 @@ type Props = {
   tools?: ReactNode;
 };
 
-const widths = { settings: 680, alerts: 500, transfer: 860, mlflow: 740, gpuProcesses: 800, source: 540, editor: 1040, slurm: 720, queue: 640 };
-
 export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Props) {
   const { t } = useTranslation();
   const panel = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; width: number } | null>(null);
   const transfer = id === 'transfer';
   const [expanded, setExpanded] = useState(false);
   const key = 'sc.panel.' + id + '.width';
@@ -27,18 +26,13 @@ export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Prop
     window.addEventListener('resize', changed);
     return () => window.removeEventListener('resize', changed);
   }, []);
-  const maximum = Math.min(1800, viewport - 24);
-  const minimum = Math.min(maximum, transfer ? 520 : 380);
+  const maximum = Math.max(1, Math.min(drawerMax, viewport - (viewport <= 650 ? 12 : 24)));
+  const minimum = Math.min(maximum, drawerMin(id));
   const [width, setWidth] = useState(() => {
-    const saved = Number(localStorage.getItem(key));
-    return saved >= minimum && saved <= 1800 ? saved : widths[id];
+    const saved = Number(readPreference(key));
+    return Number.isInteger(saved) && saved >= drawerMin(id) && saved <= drawerMax ? saved : widths[id];
   });
   const shownWidth = Math.min(width, maximum);
-  const resize = (value: number, save = true) => {
-    const next = Math.round(Math.max(minimum, Math.min(maximum, value)));
-    setWidth(next);
-    if (save) localStorage.setItem(key, String(next));
-  };
   useDialogFocus(true, panel, onClose);
   const close = t(transfer ? 'transfer.close' : 'settings.close');
   const expand = t(expanded ? 'transfer.restore' : 'transfer.fullscreen');
@@ -62,27 +56,8 @@ export function Drawer({ id, title, icon: Icon, onClose, tools, children }: Prop
           {tools}
         </header>
         {children}
-        {!expanded && <div className="sheet-grip" role="separator" aria-label={t('shell.width')}
-          aria-orientation="vertical" tabIndex={0} aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={shownWidth}
-          onDoubleClick={() => resize(widths[id])}
-          onKeyDown={(event) => {
-            const value = { ArrowLeft: shownWidth + 20, ArrowRight: shownWidth - 20, Home: minimum, End: maximum, Enter: widths[id] }[event.key];
-            if (value !== undefined) { event.preventDefault(); resize(value); }
-          }}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = { x: event.clientX, width: panel.current?.clientWidth || width };
-          }}
-          onPointerMove={(event) => {
-            if (drag.current) resize(drag.current.width + drag.current.x - event.clientX, false);
-          }}
-          onPointerUp={(event) => {
-            if (drag.current) resize(drag.current.width + drag.current.x - event.clientX);
-            drag.current = null;
-          }}
-          onLostPointerCapture={() => { drag.current = null; }}
-        />}
+        {!expanded && <PaneSeparator className="sheet-grip" label={t('shell.width')} storageKey={key}
+          value={shownWidth} min={minimum} max={maximum} initial={widths[id]} onChange={setWidth} step={20} inverse />}
       </div>
     </div>
   );

@@ -1,3 +1,5 @@
+import { PaneSeparator } from './PaneSeparator';
+import { inRange, readPreference, splitLimits } from '../telemetry/preferences';
 import { useTranslation } from 'react-i18next';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -42,34 +44,10 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
   const [dragOver, setDragOver] = useState(false);
 
   // 双面板拖拽分割（范围 20% - 80%，默认 50%）
-  const panesRef = useRef<HTMLDivElement | null>(null);
-  const [paneSplit, setPaneSplit] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('sc.fm.split'));
-      return Number.isFinite(saved) && saved >= 20 && saved <= 80 ? saved : 50;
-    } catch {
-      return 50;
-    }
+  const [paneSplit, setPaneSplit] = useState(() => {
+    const saved = Number(readPreference('sc.fm.split'));
+    return inRange(saved, splitLimits) ? saved : splitLimits.initial;
   });
-
-  const onPaneSplitResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const el = panesRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const onMove = (ev: MouseEvent) => {
-      const pct = Math.max(20, Math.min(80, ((ev.clientX - rect.left) / rect.width) * 100));
-      setPaneSplit(pct);
-    };
-    const onUp = (ev: MouseEvent) => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      const finalPct = Math.max(20, Math.min(80, ((ev.clientX - rect.left) / rect.width) * 100));
-      localStorage.setItem('sc.fm.split', String(Math.round(finalPct)));
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
 
   const [ask, setAsk] = useState<{ title: string; label: string; value: string; onOk: (v: string) => void } | null>(null);
   const [askValue, setAskValue] = useState('');
@@ -523,7 +501,7 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
         </div>
       ) : (
         <div
-          ref={panesRef}
+          data-split-container
           className="fm-panes"
           style={{ gridTemplateColumns: `minmax(0, ${paneSplit}fr) clamp(98px, 10cqw, 128px) minmax(0, ${100 - paneSplit}fr)` }}
         >
@@ -545,23 +523,8 @@ function FileManagerImpl({ serverId, active = true }: { serverId: string; active
           />
 
           <div className="fm-arrows">
-            <div
-              className="fm-split-handle"
-              role="separator" tabIndex={0} aria-orientation="vertical"
-              aria-label={t('files.splitHint')} aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(paneSplit)}
-              onKeyDown={(event) => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) return;
-                event.preventDefault();
-                const next = event.key === 'Home' ? 50 : Math.max(20, Math.min(80, paneSplit + (event.key === 'ArrowRight' ? 5 : -5)));
-                setPaneSplit(next); localStorage.setItem('sc.fm.split', String(next));
-              }}
-              title={t('files.splitHint')}
-              onMouseDown={onPaneSplitResize}
-              onDoubleClick={() => {
-                setPaneSplit(50);
-                localStorage.setItem('sc.fm.split', '50');
-              }}
-            />
+            <PaneSeparator className="fm-split-handle" label={t('files.splitHint')} storageKey="sc.fm.split"
+              value={paneSplit} {...splitLimits} onChange={setPaneSplit} percent />
             <button className="btn primary" disabled={!Object.keys(local.selected).length} title={t('files.uploadTitle')} onClick={() => doUpload(selectedLocal().map((e) => e.path || ''))}>
               {t('files.upload')} <ArrowRight size={13} />
             </button>
